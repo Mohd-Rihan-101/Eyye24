@@ -30,7 +30,11 @@ class AppErrorView extends StatelessWidget {
             ),
             if (onRetry != null) ...[
               const SizedBox(height: AppConstants.spacingMd),
-              AppButton(label: 'Retry', onPressed: onRetry, outlined: true),
+              AppButton(
+                label: 'Retry',
+                onPressed: onRetry,
+                variant: AppButtonVariant.outlined,
+              ),
             ],
           ],
         ),

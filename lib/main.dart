@@ -1,12 +1,35 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/notifications/data/firebase_background_handler.dart';
+import 'features/notifications/presentation/providers/push_notification_controller.dart';
+import 'firebase_options.dart';
 
-void main() {
-  runApp(const ProviderScope(child: EyyeApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  // The container is created here (rather than by a ProviderScope) so push
+  // notifications can start listening before the first frame — a tap that
+  // launched the app must not be missed. Not awaited: startup never waits
+  // on, or fails because of, push setup.
+  final container = ProviderContainer();
+  unawaited(
+    container.read(pushNotificationControllerProvider.notifier).start(),
+  );
+  runApp(
+    UncontrolledProviderScope(container: container, child: const EyyeApp()),
+  );
 }
 
 class EyyeApp extends ConsumerWidget {

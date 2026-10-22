@@ -1,23 +1,113 @@
+import 'package:flutter/foundation.dart';
+
 /// Build-time environment configuration.
 ///
 /// Values are supplied via `--dart-define` (or `--dart-define-from-file`)
-/// at build/run time so that no secrets or environment-specific values are
-/// ever committed to source control.
+/// at build/run time, with a sane default so the app works without extra
+/// flags. Override with:
+///   flutter run --dart-define=API_BASE_URL=https://other.example.com/api/v1
 ///
-/// Example:
-///   flutter run --dart-define=API_BASE_URL=https://api.example.com --dart-define=APP_ENV=development
-///
-/// The real API base URL will be provided by the client and should never be
-/// hardcoded here.
+/// Documented base URL (per the OTP Authentication API doc): the doc's
+/// individual "Full URL" examples contain a `eyye24.com.com` typo — that is
+/// NOT used here. This is the documented base URL, not `.com.com`.
 abstract final class AppConfig {
-  static const String apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://eyye24.com/api/v1',
+  );
 
   static const String environment = String.fromEnvironment(
     'APP_ENV',
     defaultValue: 'development',
   );
 
+  /// Whether the local client-demo features are on: features with no
+  /// backend yet (SOS, map) run as
+  /// clearly labelled on-device demos instead of "not connected" notices.
+  /// Nothing in demo mode calls a production API.
+  ///
+  /// See [resolveDemoMode] for the rules. In short: on by default in
+  /// debug/profile builds, OFF by default in release builds, and always off
+  /// with `APP_ENV=production`. The client demo build opts in explicitly:
+  ///   flutter build apk --release --dart-define-from-file=dart_defines/client_demo.json
+  /// Read it through `demoModeProvider`, never directly, so tests can cover
+  /// both behaviours.
+  static bool get demoFeaturesEnabled => resolveDemoMode(
+    isProduction: isProduction,
+    isReleaseBuild: kReleaseMode,
+    demoFlag: _demoFlagSet ? _demoFlag : null,
+  );
+
+  // Environment constructors are only reliable when evaluated as const.
+  static const bool _demoFlagSet = bool.hasEnvironment('EYYE24_DEMO');
+  static const bool _demoFlag = bool.fromEnvironment('EYYE24_DEMO');
+
+  /// Sent as `app_version` in `POST /devices/register`. The project has no
+  /// runtime package-info plugin, so this is a build-time value; keep the
+  /// default equal to `version:` in pubspec.yaml (without the `+build`), or
+  /// pass `--dart-define=APP_VERSION=x.y.z`.
+  static const String appVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '1.0.0',
+  );
+
+  /// Whether the app calls the backend notification inbox, preferences and
+  /// acknowledge endpoints (FCM-apis.txt APIs 4-9, 13). OFF unless built
+  /// with `--dart-define=EYYE24_NOTIFICATION_INBOX_API=true`: the backend
+  /// documents them as a proposed contract and they have not yet been
+  /// verified against the real server, so no build calls them by default.
+  /// Read it through `notificationInboxApiEnabledProvider`.
+  static const bool notificationInboxApiEnabled = bool.fromEnvironment(
+    'EYYE24_NOTIFICATION_INBOX_API',
+  );
+
+  /// Whether Settings syncs the mapped notification categories with
+  /// `GET/PATCH /notifications/preferences`. OFF unless built with
+  /// `--dart-define=EYYE24_NOTIFICATION_PREFERENCES_API=true`, until the
+  /// category-to-key mapping (`NotificationPreference.serverKey`) has been
+  /// reviewed. Read it through `notificationPreferencesApiEnabledProvider`.
+  static const bool notificationPreferencesApiEnabled = bool.fromEnvironment(
+    'EYYE24_NOTIFICATION_PREFERENCES_API',
+  );
+
+  /// Whether `POST /families/{id}/safety-check` may be called. OFF unless
+  /// built with `--dart-define=EYYE24_SAFETY_CHECK_API=true`: the endpoint
+  /// is a proposed contract with an illustrative response, what `need_help`
+  /// triggers is unknown, and nothing in the UI uses it yet.
+  /// Read it through `safetyCheckApiEnabledProvider`.
+  static const bool safetyCheckApiEnabled = bool.fromEnvironment(
+    'EYYE24_SAFETY_CHECK_API',
+  );
+
+  /// Whether the SOS endpoints (`/families/{id}/sos...`, FCM-apis.txt APIs
+  /// 10, 14-16) may be called. OFF unless built with
+  /// `--dart-define=EYYE24_SOS_API=true`: a real SOS alerts real family
+  /// members, the contract is proposed, and no screen uses the API yet (the
+  /// SOS screen is still a local demo). Read it through
+  /// `sosApiEnabledProvider`.
+  static const bool sosApiEnabled = bool.fromEnvironment('EYYE24_SOS_API');
+
   static bool get isProduction => environment == 'production';
 
   static bool get isDevelopment => environment == 'development';
+}
+
+/// Decides whether demo features are on. Pure, so the release-safety rules
+/// are unit-tested ([AppConfig.demoFeaturesEnabled] feeds it the real build
+/// values).
+///
+///  1. `APP_ENV=production` -> always off, whatever `EYYE24_DEMO` says: a
+///     production build can never ship fake SOS alerts, invitations or
+///     sample data by accident.
+///  2. Otherwise an explicit `EYYE24_DEMO=true|false` wins.
+///  3. Otherwise on for debug/profile builds (day-to-day development) and
+///     off for release builds, so an unflagged release binary is never a
+///     demo build.
+bool resolveDemoMode({
+  required bool isProduction,
+  required bool isReleaseBuild,
+  required bool? demoFlag,
+}) {
+  if (isProduction) return false;
+  return demoFlag ?? !isReleaseBuild;
 }

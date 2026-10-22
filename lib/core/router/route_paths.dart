@@ -1,4 +1,109 @@
 /// Centralized route path constants.
 abstract final class RoutePaths {
   static const String home = '/';
+
+  static const String authSplash = '/auth/splash';
+  static const String authWelcome = '/auth/welcome';
+
+  /// Mobile-only Login; existing path retained.
+  static const String authMobileNumber = '/auth/mobile';
+  static const String authOtp = '/auth/otp';
+  static const String authProfileSetup = '/auth/profile-setup';
+
+  /// Onboarding Create-or-Join Family step (after Profile). Separate from the
+  /// Safe Circle tab's /family/create flow.
+  static const String familySetup = '/family/setup';
+  static const String familySetupCreate = '/family/setup/create';
+  static const String familySetupJoin = '/family/setup/join';
+  static const String familySetupMembers = '/family/setup/members';
+  static const String familySetupAddMember = '/family/setup/members/add';
+  static const String familySetupInvitationSent =
+      '/family/setup/members/invitation-sent';
+
+  /// Bottom navigation tabs.
+  ///
+  /// PROPOSAL - this 4-tab set is marked [CONFIRM] in
+  /// docs/UI_UX_PLAN.md (Section B / G4); not client-approved.
+  static const String safeCircle = '/safe-circle';
+  static const String map = '/map';
+  static const String profile = '/profile';
+
+  /// Family/Safe Circle drill-in screens (pushed on top of the shell, not
+  /// bottom-nav tabs).
+  static const String familyCreate = '/family/create';
+  static const String familyInvite = '/family/invite';
+  static const String familyDashboard = '/family/dashboard';
+  static const String familyMemberDetail = '/family/member';
+
+  /// Owner/Admin screens of one family; `extra` is the family ID.
+  static const String familyEdit = '/family/edit';
+  static const String familyJoinRequests = '/family/join-requests';
+  static const String familyJoinCode = '/family/join-code';
+
+  /// Join a family with a Join Code, from the Safe Circle tab (onboarding
+  /// uses [familySetupJoin]).
+  static const String familyJoin = '/family/join';
+
+  /// The signed-in user's pending invitations (accept / reject). The
+  /// optional `invitation_id` query parameter highlights one invitation —
+  /// e.g. the one a tapped notification was about.
+  static const String familyInvitations = '/family/invitations';
+  static String familyInvitationsFor(String? invitationId) =>
+      invitationId == null
+      ? familyInvitations
+      : '$familyInvitations?invitation_id=${Uri.encodeQueryComponent(invitationId)}';
+
+  /// Location Setup flow: Permission, Tracking Mode, and Consent are all
+  /// implemented. Consent continues to the existing Home route.
+  static const String locationPermission = '/location/permission';
+  static const String locationTrackingMode = '/location/tracking-mode';
+  static const String locationConsent = '/location/consent';
+
+  /// Security & Subscription flow (UI/state only — no payment integration
+  /// yet): Uninstall Protection -> Choose Plan -> Payment -> Payment
+  /// Success, which returns to Home.
+  static const String securityUninstallProtection =
+      '/security/uninstall-protection';
+  static const String securityPlans = '/security/plans';
+  static const String securityPayment = '/security/payment';
+  static const String securityPaymentSuccess = '/security/payment-success';
+
+  /// Home Quick Actions and Safety Reminder (UI/local state only — no
+  /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
+  static const String specialRing = '/special-ring';
+  static const String lostPhone = '/lost-phone';
+  static const String contactCall = '/contact/call';
+  static const String contactWhatsApp = '/contact/whatsapp';
+  static const String safetyReminder = '/safety-reminder';
+
+  /// Notification Center, opened from the Home header bell. Pushed on top of
+  /// the shell, not a bottom-nav tab.
+  static const String notifications = '/notifications';
+
+  /// SOS flow, opened from Home: the local demo, or the real alert when
+  /// `EYYE24_SOS_API` is on.
+  static const String sos = '/sos';
+
+  /// One SOS alert (details / acknowledge / resolve). Only reachable when
+  /// `EYYE24_SOS_API` is on.
+  static const String sosAlert = '/sos/alerts/:familyId/:sosId';
+  static String sosAlertFor(String familyId, String sosId) =>
+      '/sos/alerts/${Uri.encodeComponent(familyId)}/'
+      '${Uri.encodeComponent(sosId)}';
+
+  /// Profile tab drill-ins. Pushed on top of the shell.
+  static const String profileEdit = '/profile/edit';
+  static const String settings = '/settings';
+  static const String settingsNotifications = '/settings/notifications';
+  static const String settingsLocation = '/settings/location';
+  static const String settingsPrivacy = '/settings/privacy';
+  static const String settingsPermissions = '/settings/permissions';
+  static const String settingsHelp = '/settings/help';
+  static const String settingsFeedback = '/settings/feedback';
+  static const String settingsAbout = '/settings/about';
+
+  /// `:document` is a `LegalDocument` name (terms / privacy / disclaimer).
+  static const String settingsLegal = '/settings/legal/:document';
+  static String settingsLegalFor(String document) =>
+      '/settings/legal/$document';
 }
