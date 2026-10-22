@@ -22,6 +22,10 @@ migrate_working_dir/
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
 #.vscode/
+# Personal VS Code settings stay local; shared launch/extension configs are kept.
+.vscode/*
+!.vscode/launch.json
+!.vscode/extensions.json
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -50,5 +54,26 @@ app.*.map.json
 *.env
 env.json
 secrets.json
-**/google-services.json
-**/GoogleService-Info.plist
+dart_defines/*.local.json
+# Firebase *client* config (google-services.json, GoogleService-Info.plist,
+# lib/firebase_options.dart) is committed on purpose: it holds no server
+# credentials and the Android build needs it. Admin SDK / service-account
+# keys are server secrets and must never be committed.
+**/service-account*.json
+**/*firebase-adminsdk*.json
+
+# Signing files and credentials (android/.gitignore only covers android/)
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pem
+
+# FVM and generated Android packages
+.fvm/
+*.apk
+*.aab
+
+# Local scratch output (logcat dumps, screenshots) — never commit
+.scratch/

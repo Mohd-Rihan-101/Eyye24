@@ -1,4 +1,4 @@
-package com.example.eyye24_app
+package com.eyye24.app
 
 import io.flutter.embedding.android.FlutterActivity
 

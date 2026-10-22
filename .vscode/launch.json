@@ -1,0 +1,25 @@
+{
+  // Run/Debug configurations for VS Code (F5).
+  //
+  // "EYYE24 (inbox API)" passes EYYE24_NOTIFICATION_INBOX_API=true so the
+  // Notifications screen loads the server inbox (GET /notifications).
+  // Without it the screen only lists pushes received while the app was open,
+  // which is why a VS Code run showed "No notifications yet" although the
+  // flagged APK had been built. The flag's default in AppConfig stays off.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "EYYE24 (inbox API)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "toolArgs": ["--dart-define=EYYE24_NOTIFICATION_INBOX_API=true"]
+    },
+    {
+      "name": "EYYE24 (defaults)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart"
+    }
+  ]
+}

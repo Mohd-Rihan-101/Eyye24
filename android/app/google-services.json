@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "470303794737",
+    "project_id": "eyye24-48ce8",
+    "storage_bucket": "eyye24-48ce8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:470303794737:android:dcd8f78a3dc7c9bfc21710",
+        "android_client_info": {
+          "package_name": "com.example.eyye24_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_faVgLTk03KJJM0mz1oQ4NNexMIOjv4s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:470303794737:android:be62f0125d6b4e90c21710",
+        "android_client_info": {
+          "package_name": "com.eyye24.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_faVgLTk03KJJM0mz1oQ4NNexMIOjv4s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

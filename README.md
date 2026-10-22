@@ -102,6 +102,48 @@ implemented — these depend on the client's API documentation.
 `.gitignore` excludes local env/secret files (`.env*`, `secrets.json`,
 `google-services.json`, `GoogleService-Info.plist`, etc.).
 
+### Firebase config files on a fresh clone
+
+`android/app/google-services.json` is git-ignored on purpose, so a fresh
+clone will not build for Android until it is added (the Gradle
+`google-services` plugin fails without it). A developer with access to the
+Firebase project `eyye24-48ce8` gets it from Firebase Console → Project
+settings → General → Android app `com.eyye24.app` → download
+`google-services.json`, and saves it as `android/app/google-services.json`.
+Running `flutterfire configure --project=eyye24-48ce8` also writes it, but
+regenerates `lib/firebase_options.dart` too — review that diff before
+committing. Never commit or share the file outside the team.
+
+`lib/firebase_options.dart` IS committed: it holds only client identifiers
+(not secrets) that every build needs.
+
+### Build configurations (demo mode)
+
+Demo features (on-device SOS rehearsal, demo invitations, sample
+notifications) are controlled by `EYYE24_DEMO` and `APP_ENV` — see
+`resolveDemoMode` in `lib/core/config/app_config.dart`:
+
+| Build | Demo features |
+| --- | --- |
+| `flutter run` (debug/profile), no flags | On |
+| Release build, no flags | **Off** |
+| `--dart-define-from-file=dart_defines/client_demo.json` | On (client demo build) |
+| `--dart-define-from-file=dart_defines/production.json` | **Off — always**, `APP_ENV=production` overrides `EYYE24_DEMO` |
+
+Production release:
+
+```bash
+flutter build appbundle --release --dart-define-from-file=dart_defines/production.json
+```
+
+Client demonstration build:
+
+```bash
+flutter build apk --release --dart-define-from-file=dart_defines/client_demo.json
+```
+
+Firebase Messaging is active in every configuration.
+
 ## Status
 
 Foundation only. Features are implemented one at a time in dedicated tasks,
