@@ -1,0 +1,331 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../auth/presentation/providers/auth_error_mapper.dart';
+import '../../../auth/presentation/providers/auth_session_controller.dart';
+import '../../domain/app_notification.dart';
+import '../../domain/notification_payload.dart';
+import '../../domain/push_message.dart';
+import 'notification_providers.dart';
+
+/// Where the entries in [NotificationCenterState.items] came from. The
+/// screen states this openly so a short, local list is never mistaken for
+/// the account's full history.
+enum NotificationHistorySource {
+  /// Pushes received on this device while the app was open, kept in memory
+  /// only. Not a history: anything that arrived while the app was in the
+  /// background or closed, or on another device, is missing, and it is gone
+  /// when the app restarts.
+  deviceSession,
+
+  /// Loaded from the backend's notification inbox API (proposed contract,
+  /// not enabled yet — see `notificationHistoryRemoteDataSourceProvider`).
+  server,
+}
+
+class NotificationCenterState {
+  const NotificationCenterState({
+    this.items = const [],
+    this.source = NotificationHistorySource.deviceSession,
+    this.isLoading = false,
+    this.isLoadingMore = false,
+    this.currentPage = 0,
+    this.hasMore = false,
+    this.serverUnreadCount,
+    this.error,
+  });
+
+  /// Newest first.
+  final List<AppNotification> items;
+  final NotificationHistorySource source;
+  final bool isLoading;
+  final bool isLoadingMore;
+
+  /// Server pagination: the last page loaded (0 = none) and whether more
+  /// pages exist. Unused for the other sources.
+  final int currentPage;
+  final bool hasMore;
+
+  /// `GET /notifications/unread-count` — covers pages not loaded yet. Null
+  /// when not from the server (or that request failed).
+  final int? serverUnreadCount;
+  final String? error;
+
+  int get unreadCount =>
+      serverUnreadCount ?? items.where((item) => !item.isRead).length;
+
+  NotificationCenterState copyWith({
+    List<AppNotification>? items,
+    NotificationHistorySource? source,
+    bool? isLoading,
+    bool? isLoadingMore,
+    int? currentPage,
+    bool? hasMore,
+    int? serverUnreadCount,
+    String? error,
+    bool clearError = false,
+  }) {
+    return NotificationCenterState(
+      items: items ?? this.items,
+      source: source ?? this.source,
+      isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      currentPage: currentPage ?? this.currentPage,
+      hasMore: hasMore ?? this.hasMore,
+      serverUnreadCount: serverUnreadCount ?? this.serverUnreadCount,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
+/// The in-app notification list behind the Home bell and the Notification
+/// Center screen.
+///
+/// Without a [NotificationHistoryRemoteDataSource] (today: the inbox API is
+/// only a proposed contract), this holds, in memory only, the pushes
+/// [PushNotificationController] received while the app was in the
+/// foreground. Nothing is persisted or sent anywhere, and read state is
+/// local to this run of the app.
+///
+/// With one, the list is the server's: loaded page by page, read status is
+/// sent to the server and only shown once the server confirms it, and a
+/// foreground push reloads the first page instead of inserting a local
+/// copy (which would duplicate the server's entry).
+///
+/// The list belongs to the signed-in user: it is dropped whenever the user
+/// changes (logout, session expiry, another account), so one account's
+/// notifications are never shown to the next.
+class NotificationCenterController extends Notifier<NotificationCenterState> {
+  /// Enough for a session; older entries are dropped (local source only).
+  static const int _maxItems = 50;
+
+  static const int _perPage = 20;
+
+  /// Identifies the current [build]; async work started under an older one
+  /// must not touch state.
+  Object _session = Object();
+
+  /// Bumped by every [load]. A page request answers only if no newer
+  /// [load] started since — otherwise an older response (a slower reload,
+  /// or a [loadMore] page) would overwrite or be appended to the new list.
+  int _listRequest = 0;
+
+  @override
+  NotificationCenterState build() {
+    final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));
+    final remote = ref.watch(notificationHistoryRemoteDataSourceProvider);
+    final session = _session = Object();
+    if (userId == null || remote == null) {
+      return const NotificationCenterState();
+    }
+
+    Future.microtask(() {
+      if (!_isStale(session)) load();
+    });
+    return const NotificationCenterState(
+      source: NotificationHistorySource.server,
+      isLoading: true,
+    );
+  }
+
+  bool _isStale(Object session) =>
+      !ref.mounted || !identical(session, _session);
+
+  /// Loads the first page (and the unread count) from the backend. Also the
+  /// Retry action. Does nothing while there is no inbox API.
+  Future<void> load() async {
+    final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
+    if (remote == null) return;
+    final session = _session;
+    final request = ++_listRequest;
+    bool superseded() => _isStale(session) || request != _listRequest;
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final page = await remote.fetchPage(perPage: _perPage);
+      if (superseded()) return;
+      int? unread;
+      try {
+        unread = await remote.fetchUnreadCount();
+      } catch (_) {
+        // The list is still correct; the badge falls back to the loaded
+        // items' count.
+      }
+      if (superseded()) return;
+      state = NotificationCenterState(
+        items: page.items,
+        source: NotificationHistorySource.server,
+        currentPage: page.currentPage,
+        hasMore: page.hasMore,
+        serverUnreadCount: unread,
+      );
+    } catch (e) {
+      if (superseded()) return;
+      state = state.copyWith(
+        isLoading: false,
+        // A loadMore this load superseded will never clear its own flag.
+        isLoadingMore: false,
+        error: describeAuthError(
+          e,
+          fallback: 'Could not load your notifications. Please try again.',
+        ),
+      );
+    }
+  }
+
+  /// Called when the Notification Center opens: reloads the server list so
+  /// it isn't only as fresh as the Home badge's first load. Skipped while a
+  /// load is already running (e.g. the initial one this provider started),
+  /// and for the local sources, which have nothing to reload.
+  Future<void> reloadOnOpen() async {
+    if (state.source != NotificationHistorySource.server || state.isLoading) {
+      return;
+    }
+    await load();
+  }
+
+  /// Hides the last error (the screen's dismiss action). The data is
+  /// untouched.
+  void dismissError() {
+    if (state.error == null) return;
+    state = state.copyWith(clearError: true);
+  }
+
+  /// Appends the next server page. No-op when there is none or a load is
+  /// already running.
+  Future<void> loadMore() async {
+    final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
+    if (remote == null ||
+        state.source != NotificationHistorySource.server ||
+        !state.hasMore ||
+        state.isLoading ||
+        state.isLoadingMore) {
+      return;
+    }
+    final session = _session;
+    final request = _listRequest;
+    bool superseded() => _isStale(session) || request != _listRequest;
+    state = state.copyWith(isLoadingMore: true, clearError: true);
+    try {
+      final page = await remote.fetchPage(
+        page: state.currentPage + 1,
+        perPage: _perPage,
+      );
+      if (superseded()) return;
+      final known = {for (final item in state.items) item.id};
+      state = state.copyWith(
+        items: [
+          ...state.items,
+          // A new notification arriving between pages shifts the server's
+          // pages by one; skip the repeat.
+          ...page.items.where((item) => !known.contains(item.id)),
+        ],
+        currentPage: page.currentPage,
+        hasMore: page.hasMore,
+        isLoadingMore: false,
+      );
+    } catch (e) {
+      if (superseded()) return;
+      state = state.copyWith(
+        isLoadingMore: false,
+        error: describeAuthError(
+          e,
+          fallback: 'Could not load more notifications. Please try again.',
+        ),
+      );
+    }
+  }
+
+  /// Adds a push that arrived while the app was in the foreground. Called by
+  /// [PushNotificationController], which has already checked that it is
+  /// addressed to the signed-in user and is not a duplicate delivery.
+  void addFromPush(PushMessage message, NotificationPayload payload) {
+    if (!message.hasNotification) return;
+    if (state.source == NotificationHistorySource.server) {
+      // The server has its own record of it, with its own id.
+      load();
+      return;
+    }
+    final id = message.messageId ?? 'local-${DateTime.now().microsecondsSinceEpoch}';
+    final current = state.items;
+    if (current.any((item) => item.id == id)) return;
+
+    final category = AppNotificationCategory.fromType(payload.type);
+    final title = message.title?.trim() ?? '';
+    final item = AppNotification(
+      id: id,
+      category: category,
+      title: title.isEmpty ? category.label : title,
+      message: message.body?.trim() ?? '',
+      receivedAt: DateTime.now(),
+      payload: payload,
+    );
+    state = state.copyWith(
+      items: [item, ...current].take(_maxItems).toList(),
+    );
+  }
+
+  /// Local only, unless the list is the server's: then `PATCH
+  /// /notifications/{id}/read` first, and the item is shown read only once
+  /// the server confirms it.
+  Future<void> markRead(String id) async {
+    if (!state.items.any((item) => item.id == id && !item.isRead)) return;
+    final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
+    if (remote != null && state.source == NotificationHistorySource.server) {
+      final session = _session;
+      try {
+        await remote.markRead(id);
+      } catch (e) {
+        if (_isStale(session)) return;
+        state = state.copyWith(
+          error: describeAuthError(
+            e,
+            fallback: 'Could not mark the notification as read.',
+          ),
+        );
+        return;
+      }
+      if (_isStale(session)) return;
+      final unread = state.serverUnreadCount;
+      state = state.copyWith(
+        serverUnreadCount: unread == null || unread == 0 ? unread : unread - 1,
+      );
+    }
+    state = state.copyWith(
+      items: [
+        for (final item in state.items)
+          item.id == id ? item.copyWith(isRead: true) : item,
+      ],
+    );
+  }
+
+  /// Local only, unless the list is the server's: then `POST
+  /// /notifications/read-all` first.
+  Future<void> markAllRead() async {
+    if (state.unreadCount == 0) return;
+    final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
+    if (remote != null && state.source == NotificationHistorySource.server) {
+      final session = _session;
+      try {
+        await remote.markAllRead();
+      } catch (e) {
+        if (_isStale(session)) return;
+        state = state.copyWith(
+          error: describeAuthError(
+            e,
+            fallback: 'Could not mark your notifications as read.',
+          ),
+        );
+        return;
+      }
+      if (_isStale(session)) return;
+      state = state.copyWith(serverUnreadCount: 0);
+    }
+    state = state.copyWith(
+      items: [for (final item in state.items) item.copyWith(isRead: true)],
+    );
+  }
+}
+
+final notificationCenterProvider =
+    NotifierProvider<NotificationCenterController, NotificationCenterState>(
+      NotificationCenterController.new,
+    );
