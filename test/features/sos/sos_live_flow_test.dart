@@ -1,0 +1,360 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:eyye24_app/core/error/exceptions.dart';
+import 'package:eyye24_app/core/router/route_paths.dart';
+import 'package:eyye24_app/core/storage/local_store.dart';
+import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/features/family/domain/family_group.dart';
+import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
+import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
+import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
+import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
+
+import '../../support/demo_test_doubles.dart';
+import '../family/family_test_doubles.dart';
+import 'sos_test_doubles.dart';
+
+// The real SOS flow, against a FAKE SosRemoteDataSource. No HTTP: the shared
+// API client is also routed through a RecordingInterceptor that blocks and
+// records any request, and every test asserts it saw none.
+
+late FakeFamilyRemoteDataSource families;
+late FakeSosRemoteDataSource sos;
+late RecordingInterceptor api;
+
+Widget _app({
+  bool flag = true,
+  bool fakeRemote = true,
+  String initial = '/',
+}) => ProviderScope(
+  overrides: [
+    ...familyTestOverrides(families),
+    localStoreProvider.overrideWithValue(FakeLocalStore()),
+    recordApiCalls(api),
+    sosApiEnabledProvider.overrideWithValue(flag),
+    if (fakeRemote) sosRemoteDataSourceProvider.overrideWithValue(flag ? sos : null),
+  ],
+  child: MaterialApp.router(
+    theme: AppTheme.light,
+    routerConfig: GoRouter(
+      initialLocation: initial,
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => context.push(RoutePaths.sos),
+                child: const Text('OPEN SOS'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: RoutePaths.sos,
+          builder: (context, state) => const SosRouteScreen(),
+        ),
+        GoRoute(
+          path: RoutePaths.sosAlert,
+          builder: (context, state) => SosAlertScreen(
+            familyId: state.pathParameters['familyId']!,
+            sosId: state.pathParameters['sosId']!,
+          ),
+        ),
+      ],
+    ),
+  ),
+);
+
+Future<void> _tap(WidgetTester tester, String text) async {
+  await tester.ensureVisible(find.text(text));
+  await tester.pump();
+  await tester.tap(find.text(text));
+  await tester.pump();
+}
+
+Future<void> _open(WidgetTester tester, {bool flag = true}) async {
+  tester.view.physicalSize = const Size(800, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(_app(flag: flag));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('OPEN SOS'));
+  await tester.pumpAndSettle();
+}
+
+/// Review → Send → full countdown → result.
+Future<void> _sendThroughCountdown(WidgetTester tester) async {
+  await _tap(tester, 'Review Alert');
+  await _tap(tester, 'Send SOS Alert');
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openAlert(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(800, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(_app(initial: RoutePaths.sosAlertFor('10', '501')));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() {
+    families = FakeFamilyRemoteDataSource([
+      const FamilyGroup(id: '10', name: 'The Smiths', typeValue: 'home'),
+    ]);
+    sos = FakeSosRemoteDataSource();
+    api = RecordingInterceptor();
+  });
+
+  tearDown(() => expect(api.requests, isEmpty));
+
+  group('/sos route', () {
+    testWidgets('flag off: the local demo, unchanged', (tester) async {
+      await _open(tester, flag: false);
+      expect(find.text('What is the emergency?'), findsOneWidget);
+      expect(find.textContaining('does not send an alert'), findsOneWidget);
+      expect(find.textContaining('REAL alert'), findsNothing);
+    });
+
+    testWidgets('flag on: the real flow, clearly labelled', (tester) async {
+      await _open(tester);
+      expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
+      expect(find.text('What is the emergency?'), findsNothing);
+    });
+  });
+
+  group('sending (fake API)', () {
+    testWidgets('one Safe Circle is preselected; the alert is sent once, only '
+        'after the countdown, with the message', (tester) async {
+      await _open(tester);
+      await tester.enterText(find.byType(TextField), '  Need help at home ');
+      await _tap(tester, 'Review Alert');
+      expect(find.text('The Smiths'), findsOneWidget);
+
+      await _tap(tester, 'Send SOS Alert');
+      await tester.pump(const Duration(seconds: 2));
+      expect(sos.triggers, isEmpty, reason: 'nothing before the countdown ends');
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(sos.triggers, [(familyId: '10', message: 'Need help at home')]);
+      expect(find.text('SOS alert sent'), findsOneWidget);
+      expect(find.textContaining('not guaranteed'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the countdown sends nothing', (tester) async {
+      await _open(tester);
+      await _tap(tester, 'Review Alert');
+      await _tap(tester, 'Send SOS Alert');
+      await tester.pump(const Duration(seconds: 1));
+      await _tap(tester, 'Cancel');
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(sos.triggers, isEmpty);
+      expect(find.text('Review your alert'), findsOneWidget);
+    });
+
+    testWidgets('with several Safe Circles one must be chosen; no empty '
+        'message is sent', (tester) async {
+      families = FakeFamilyRemoteDataSource([
+        const FamilyGroup(id: '10', name: 'The Smiths', typeValue: 'home'),
+        const FamilyGroup(id: '11', name: 'Grandparents', typeValue: 'villa'),
+      ]);
+      await _open(tester);
+
+      await _tap(tester, 'Review Alert');
+      expect(find.text('Choose a Safe Circle'), findsOneWidget);
+      expect(find.text('Review your alert'), findsNothing);
+
+      await _tap(tester, 'Grandparents');
+      await _sendThroughCountdown(tester);
+      expect(sos.triggers, [(familyId: '11', message: null)]);
+    });
+
+    testWidgets('no Safe Circle: nothing can be sent', (tester) async {
+      families = FakeFamilyRemoteDataSource();
+      await _open(tester);
+      expect(find.textContaining('nobody to alert'), findsOneWidget);
+      await _tap(tester, 'Review Alert');
+      expect(find.text('Review your alert'), findsNothing);
+      expect(sos.triggers, isEmpty);
+    });
+
+    testWidgets('a refused request (422) says it was NOT sent; Try Again '
+        'returns to review and sends nothing by itself', (tester) async {
+      sos.triggerImpl = (_) async =>
+          throw const ValidationException('The latitude field is invalid.');
+      await _open(tester);
+      await _sendThroughCountdown(tester);
+
+      expect(find.text('Your alert was not sent'), findsOneWidget);
+      expect(find.text('The latitude field is invalid.'), findsOneWidget);
+      expect(sos.triggers, hasLength(1));
+
+      await _tap(tester, 'Try Again');
+      await tester.pumpAndSettle();
+      expect(find.text('Review your alert'), findsOneWidget);
+      expect(sos.triggers, hasLength(1));
+    });
+
+    for (final error in <Object>[
+      const RequestTimeoutException('Timed out.'),
+      const ServerException('Server Error', statusCode: 500),
+      const ServerException('The server returned an unexpected response.'),
+    ]) {
+      testWidgets('$error says the alert MAY have been sent', (tester) async {
+        sos.triggerImpl = (_) async => throw error;
+        await _open(tester);
+        await _sendThroughCountdown(tester);
+        expect(find.text('Your alert may not have been sent'), findsOneWidget);
+        expect(
+          find.textContaining('alert your Safe Circle twice'),
+          findsOneWidget,
+        );
+        expect(sos.triggers, hasLength(1));
+      });
+    }
+
+    testWidgets('View Alert opens the alert loaded from the server',
+        (tester) async {
+      await _open(tester);
+      await _sendThroughCountdown(tester);
+      await _tap(tester, 'View Alert');
+      await tester.pumpAndSettle();
+
+      expect(sos.detailCalls, ['501']);
+      expect(find.text('SOS Alert'), findsOneWidget);
+      expect(find.text('This SOS is active.'), findsOneWidget);
+    });
+  });
+
+  group('alert screen (fake API)', () {
+    testWidgets('raised by me: no Acknowledge; Resolve sends the note and '
+        'shows resolved', (tester) async {
+      await _openAlert(tester);
+
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('The Smiths'), findsOneWidget);
+      expect(find.text('Need help'), findsOneWidget);
+      expect(find.text('Not shared'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'All fine now');
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(sos.resolveCalls, [(sosId: '501', note: 'All fine now')]);
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text("I'm Safe — Resolve"), findsNothing);
+    });
+
+    testWidgets('cancelling the resolve dialog sends nothing', (tester) async {
+      await _openAlert(tester);
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sos.resolveCalls, isEmpty);
+      expect(find.text('This SOS is active.'), findsOneWidget);
+    });
+
+    testWidgets('raised by another member: Acknowledge, and no Resolve for '
+        'an ordinary member', (tester) async {
+      sos.details = sosTestAlert(triggeredBy: '7');
+      await _openAlert(tester);
+
+      expect(find.text('A member of this Safe Circle'), findsOneWidget);
+      expect(find.text('Mark as Resolved'), findsNothing);
+
+      await _tap(tester, 'Acknowledge');
+      await tester.pumpAndSettle();
+
+      expect(sos.acknowledgeCalls, ['501']);
+      expect(find.text('You acknowledged this alert.'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+    });
+
+    testWidgets('the owner may resolve another member\'s alert', (tester) async {
+      families = FakeFamilyRemoteDataSource([
+        const FamilyGroup(id: '10', name: 'The Smiths', isOwner: true),
+      ]);
+      sos.details = sosTestAlert(triggeredBy: '7');
+      await _openAlert(tester);
+
+      await _tap(tester, 'Mark as Resolved');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+      expect(sos.resolveCalls, [(sosId: '501', note: null)]);
+    });
+
+    testWidgets('acknowledging an alert that is no longer active (409) shows '
+        'the reason and reloads it', (tester) async {
+      sos.details = sosTestAlert(triggeredBy: '7');
+      sos.acknowledgeError = const ServerException(
+        'SOS is no longer active.',
+        statusCode: 409,
+      );
+      await _openAlert(tester);
+      sos.details = sosTestAlert(triggeredBy: '7', status: SosStatus.resolved);
+
+      await _tap(tester, 'Acknowledge');
+      await tester.pumpAndSettle();
+
+      expect(find.text('SOS is no longer active.'), findsOneWidget);
+      expect(sos.detailCalls, hasLength(2));
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+    });
+
+    testWidgets('a refused resolve (403) keeps the alert active and shows the '
+        'reason', (tester) async {
+      sos.resolveError = const UnauthorizedException(
+        'This action is unauthorized.',
+        statusCode: 403,
+      );
+      await _openAlert(tester);
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('This action is unauthorized.'), findsOneWidget);
+      expect(find.text('This SOS is active.'), findsOneWidget);
+    });
+
+    testWidgets('a resolved alert offers no action', (tester) async {
+      sos.details = sosTestAlert(triggeredBy: '7', status: SosStatus.resolved);
+      await _openAlert(tester);
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+      expect(find.text('Mark as Resolved'), findsNothing);
+    });
+
+    testWidgets('flag off: the alert screen calls nothing and says SOS is '
+        'unavailable', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          flag: false,
+          fakeRemote: false,
+          initial: RoutePaths.sosAlertFor('10', '501'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SOS alerts are not available in this build.'), findsOneWidget);
+      expect(sos.detailCalls, isEmpty);
+    });
+  });
+}
