@@ -1,0 +1,27 @@
+﻿# Authentication redesign report
+
+Scope: EYYE24 only, Splash -> Login -> OTP. No Profile Setup implementation.
+
+1. Repository inspected: existing uncommitted work, auth screens, Riverpod controller/state, mock service, mobile validation, routes/shell, shared widgets, tests, logo, pubspec and Android icon/launch configuration. Existing unrelated work was preserved. No AGENTS.md was found in this repository.
+2. Obsolete UI identified: blue/navy onboarding Splash, Welcome, Login with optional email, onboarding header/navigation/dots, and OTP navigation to Profile Setup.
+3. Replaced active Splash/Login/OTP with white backgrounds, dark typography, outlined fields and pink-to-coral LinearGradient buttons. Shared app theme and other feature widgets remain intact.
+4. Deleted after checking references: `lib/features/auth/presentation/screens/welcome_screen.dart`; `lib/features/auth/presentation/widgets/onboarding_scaffold.dart`, `onboarding_header.dart`, `onboarding_bottom_nav.dart`, `onboarding_pagination_dots.dart`; `test/features/auth/welcome_screen_test.dart`.
+5. Created: `lib/features/auth/presentation/widgets/auth_layout.dart`, this report, and emulator screenshots under `docs/auth-verification/`.
+6. Modified: auth `splash_screen.dart`, `login_screen.dart`, `otp_verification_screen.dart`, `providers/auth_flow_controller.dart`, `widgets/country_code_field.dart`; `lib/core/router/app_router.dart`, `route_paths.dart`; `test/features/auth/login_screen_test.dart`, `splash_screen_test.dart`, and `test/widget_test.dart`.
+7. Routing: Splash automatically replaces itself with Login after 1.4 seconds; Login pushes OTP. Legacy Welcome and Profile Setup URLs redirect to Login. Other feature routes and shell branches are preserved.
+8. Auth logic: original MockAuthService, code 123456, mobile validation, supported country codes, request/verify calls, Riverpod state and resend cooldown preserved. Added controller guards against duplicate concurrent submissions. No real SMS or network request.
+9. Profile Setup: implementation retained for future reuse, removed from active routing. Successful OTP stays on the same screen with a development verification confirmation and disabled Verified button. No temporary post-login screen or navigation destination was introduced.
+10. Splash: white SafeArea with centered official logo; disposable transition timer; no buttons, dots or navigation. Android system launch/icon configuration remains unchanged.
+11. Login: branding, Login title, mobile-only input with inline country selector, validation, Send OTP loading/disabled states, and security copy. Number retained when returning from OTP.
+12. OTP: branding, number context, explicitly development-only banner, single numeric six-digit input supporting paste/autofill, Verify And Continue button, change-number link and existing resend cooldown. Incorrect-code errors remain visible; duplicate submissions blocked.
+13. Theme: scoped exclusively to auth. Pink #E83D7D to coral #FF794F, white background, black body/title text, gray secondary text, rounded borders. Responsive width cap, SafeArea and scrolling with keyboard insets.
+14. Logo: uses the original `assets/images/eyye24_logo.png` with BoxFit.contain. Original logo and all five legacy launcher icon hashes match the values recorded before this work; no Android assets or configuration changed during this task. Existing icon changes shown by git predated this task.
+15. Dependencies: none added, removed or upgraded.
+16. Analysis: final result recorded below.
+17. Tests: 36 tests passed before the final typography adjustment; final rerun recorded below. Coverage includes validation, supported international numbers, Splash transition, bad/good mock OTP, six-digit limit, no Profile Setup, returning with number preserved, and a 320x568 viewport with a 260px keyboard inset. Existing Home/Family/shell tests remain included.
+18. APK: `flutter build apk --debug` succeeded; output `build/app/outputs/flutter-apk/app-debug.apk`. Final typography build and installation recorded below.
+19. Emulator: installed with adb on existing emulator-5554. Visually inspected Login, validation, OTP, successful verification and return to Login. No crash/overflow appeared in observed flow or captured Flutter/AndroidRuntime logs. The emulator uses a floating handwriting input panel; conventional keyboard inset coverage is provided by widget tests. Initial `launch.png` captures Android's unchanged system launcher splash, not a reference screenshot.
+20. Visual differences: the two team-lead screenshots were not present in the supplied conversation or attachment directory. Exact spacing/font/color comparison is therefore unavailable; no pixel-perfect claim. The development banner intentionally says no SMS was sent, and the subtitle says OTP "for" the number rather than falsely saying "sent to" it. Country selection and resend are retained from existing functionality.
+21. Assumptions: use the written design brief for layout; keep the existing five-country list and validation; display development code clearly; stop with in-place verification confirmation. No persisted login/session was added.
+22. Pals: not accessed or modified. All project writes were within EYYE24.
+23. Excluded work: no Location, SOS, Special Ring, Lost Phone, Safety Reminder, Subscription, Family, payment, admin, backend, Firebase or API implementation was started or modified.
