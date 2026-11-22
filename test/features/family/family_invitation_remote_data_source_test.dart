@@ -90,6 +90,7 @@ const _invitationJson = {
 Future<SentInvitation> _invite(FamilyRemoteDataSourceImpl source) =>
     source.inviteMember(
       familyId: '12',
+      name: 'Rayyan',
       mobile: '+919876543210',
       relationship: FamilyRelationship.brother,
       permission: PermissionLevel.emergencyOnly,
@@ -119,6 +120,7 @@ void main() {
       expect(req.headers['Authorization'], 'Bearer test-token');
       expect(req.headers['Accept'], 'application/json');
       expect(jsonDecode(t.adapter.bodies.single), {
+        'name': 'Rayyan',
         'mobile': '+919876543210',
         'relationship': 'brother',
         'permission': 'emergency_only',
@@ -127,6 +129,80 @@ void main() {
       expect(sent.invitation?.id, '81');
       expect(sent.invitation?.status, InvitationStatus.pending);
     });
+
+    test('sends the confirmed contract body and parses the confirmed '
+        'response', () async {
+      final t = _setUp(
+        (_) => _json(201, {
+          'success': true,
+          'message': 'Family invitation sent successfully.',
+          'data': {
+            'invitation_id': 21,
+            'family_id': 10,
+            'mobile': '+918171571476',
+            'relationship': 'brother',
+            'permission': 'view',
+            'status': 'pending',
+            'expires_at': '2026-11-15T07:55:06.000000Z',
+          },
+        }),
+      );
+
+      final sent = await t.source.inviteMember(
+        familyId: '10',
+        name: 'Rayyan',
+        mobile: '+918171571476',
+        relationship: FamilyRelationship.brother,
+        permission: PermissionLevel.view,
+      );
+
+      final req = t.adapter.requests.single;
+      expect(req.method, 'POST');
+      expect(
+        req.uri.toString(),
+        'https://eyye24.com/api/v1/families/10/invitations',
+      );
+      expect(jsonDecode(t.adapter.bodies.single), {
+        'name': 'Rayyan',
+        'mobile': '+918171571476',
+        'relationship': 'brother',
+        'permission': 'view',
+      });
+      expect(sent.message, 'Family invitation sent successfully.');
+      final invitation = sent.invitation!;
+      expect(invitation.id, '21');
+      expect(invitation.familyId, '10');
+      expect(invitation.mobile, '+918171571476');
+      expect(invitation.relationship, 'brother');
+      expect(invitation.permissionValue, 'view');
+      expect(invitation.status, InvitationStatus.pending);
+      expect(invitation.expiresAt, DateTime.utc(2026, 11, 15, 7, 55, 6));
+    });
+
+    test(
+      'a 422 name error is a ValidationException on the name field',
+      () async {
+        final t = _setUp(
+          (_) => _json(422, {
+            'success': false,
+            'message': 'The name field is required.',
+            'errors': {
+              'name': ['The name field is required.'],
+            },
+          }),
+        );
+        final error = await _errorOf(() => _invite(t.source));
+        expect(
+          error,
+          isA<ValidationException>().having(
+            (e) => e.fieldErrors['name'],
+            'name errors',
+            ['The name field is required.'],
+          ),
+        );
+        expect(t.adapter.requests, hasLength(1));
+      },
+    );
 
     test('a 2xx without a readable invitation is still a success', () async {
       for (final body in [

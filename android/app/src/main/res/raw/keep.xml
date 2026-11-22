@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The SOS sound is referenced only by name (from Dart and from FCM channel
+     settings), never from Java/Kotlin/XML, so release resource shrinking
+     would otherwise remove it. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/eyye24_sos_alert" />

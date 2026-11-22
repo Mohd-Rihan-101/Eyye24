@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/utils/app_logger.dart';
 import '../../../auth/presentation/providers/auth_error_mapper.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../domain/app_notification.dart';
@@ -109,11 +110,24 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
   /// or a [loadMore] page) would overwrite or be appended to the new list.
   int _listRequest = 0;
 
+  /// Ids with a `PATCH /notifications/{id}/read` in flight, so the same
+  /// record is never marked twice at once (e.g. a Notification Center tap,
+  /// whose payload can also carry the record's `notification_id`).
+  final Set<String> _markingRead = {};
+
+  /// When the last [load] started; throttles [refreshOnResume].
+  DateTime? _lastLoadStartedAt;
+
+  /// The minimum gap between a load and a refresh on app resume.
+  static const Duration resumeRefreshInterval = Duration(seconds: 30);
+
   @override
   NotificationCenterState build() {
     final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));
     final remote = ref.watch(notificationHistoryRemoteDataSourceProvider);
     final session = _session = Object();
+    _markingRead.clear();
+    _lastLoadStartedAt = null;
     if (userId == null || remote == null) {
       return const NotificationCenterState();
     }
@@ -138,6 +152,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
     final session = _session;
     final request = ++_listRequest;
     bool superseded() => _isStale(session) || request != _listRequest;
+    _lastLoadStartedAt = ref.read(notificationClockProvider)();
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final page = await remote.fetchPage(perPage: _perPage);
@@ -179,6 +194,21 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
     if (state.source != NotificationHistorySource.server || state.isLoading) {
       return;
     }
+    await load();
+  }
+
+  /// Called when the app returns to the foreground: pushes that arrived
+  /// while it was in the background never reached [addFromPush], so the
+  /// server list and unread count are reloaded. Only for the server list,
+  /// never while a load is running, and at most once per
+  /// [resumeRefreshInterval] since the last load of any kind.
+  Future<void> refreshOnResume() async {
+    if (state.source != NotificationHistorySource.server || state.isLoading) {
+      return;
+    }
+    final last = _lastLoadStartedAt;
+    final now = ref.read(notificationClockProvider)();
+    if (last != null && now.difference(last) < resumeRefreshInterval) return;
     await load();
   }
 
@@ -271,6 +301,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
     final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
     if (remote != null && state.source == NotificationHistorySource.server) {
       final session = _session;
+      if (!_markingRead.add(id)) return;
       try {
         await remote.markRead(id);
       } catch (e) {
@@ -282,6 +313,8 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
           ),
         );
         return;
+      } finally {
+        _markingRead.remove(id);
       }
       if (_isStale(session)) return;
       final unread = state.serverUnreadCount;
@@ -295,6 +328,38 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
           item.id == id ? item.copyWith(isRead: true) : item,
       ],
     );
+  }
+
+  /// A tapped system notification carried this inbox record's id
+  /// (`data.notification_id`): `PATCH /notifications/{id}/read` — whether or
+  /// not the record is in the loaded list — then reload the list and unread
+  /// count, so the badge shows the server's state.
+  ///
+  /// Only for the server list (inbox API on, user signed in). Skipped for a
+  /// record already shown read, or one already being marked (a
+  /// Notification Center tap marks its own record). A failure is not shown
+  /// as an error — the user tapped a system notification, not this list, and
+  /// a `404` (deleted, or not this user's) is possible — but the list is
+  /// still reloaded.
+  Future<void> markReadFromNotificationTap(String id) async {
+    final remote = ref.read(notificationHistoryRemoteDataSourceProvider);
+    if (remote == null || state.source != NotificationHistorySource.server) {
+      return;
+    }
+    if (state.items.any((item) => item.id == id && item.isRead)) return;
+    if (!_markingRead.add(id)) return;
+    final session = _session;
+    try {
+      await remote.markRead(id);
+    } catch (e) {
+      AppLogger.warning(
+        'Could not mark the tapped notification as read (${e.runtimeType}).',
+      );
+    } finally {
+      _markingRead.remove(id);
+    }
+    if (_isStale(session)) return;
+    await load();
   }
 
   /// Local only, unless the list is the server's: then `POST

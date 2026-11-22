@@ -24,8 +24,13 @@ class LoggingInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    // The failure TYPE and the underlying cause's TYPE (e.g. "unknown /
+    // FormatException" for a header dart:io refused) — never the cause's
+    // message, which can echo header values such as the bearer token.
+    final cause = err.error == null ? '' : ' / ${err.error.runtimeType}';
     AppLogger.error(
-      '<-- ERROR ${err.response?.statusCode} ${err.requestOptions.uri}',
+      '<-- ERROR ${err.response?.statusCode ?? 'no response'} '
+      '(${err.type.name}$cause) ${err.requestOptions.uri}',
     );
     handler.next(err);
   }

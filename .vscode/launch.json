@@ -6,8 +6,21 @@
   // Without it the screen only lists pushes received while the app was open,
   // which is why a VS Code run showed "No notifications yet" although the
   // flagged APK had been built. The flag's default in AppConfig stays off.
+  //
+  // "EYYE24 (LIVE SOS + inbox API)" also passes EYYE24_SOS_API=true (from
+  // dart_defines/live_sos.json): /sos raises REAL alerts to the chosen Safe
+  // Circle instead of the local demo. Without it, every run shows "Demo mode:
+  // SOS alerts are not connected yet". Both flags are compile-time, so a run
+  // from any other configuration installs a build with them off again.
   "version": "0.2.0",
   "configurations": [
+    {
+      "name": "EYYE24 (LIVE SOS + inbox API)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "toolArgs": ["--dart-define-from-file=dart_defines/live_sos.json"]
+    },
     {
       "name": "EYYE24 (inbox API)",
       "request": "launch",

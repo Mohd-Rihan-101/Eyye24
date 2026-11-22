@@ -13,6 +13,7 @@ import 'package:eyye24_app/features/location/presentation/screens/family_map_scr
 import 'package:eyye24_app/features/profile/presentation/screens/profile_screen.dart';
 
 import '../../features/family/family_test_doubles.dart';
+import '../../features/location/location_test_doubles.dart';
 
 /// Mirrors just the shell/tab portion of the real router, so this test can
 /// exercise bottom-navigation behavior without going through the Auth flow
@@ -109,6 +110,7 @@ void main() {
         overrides: [
           ...familyTestOverrides(FakeFamilyRemoteDataSource()),
           demoModeProvider.overrideWithValue(false),
+          locationApiOff,
         ],
         child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       ),
@@ -130,7 +132,10 @@ void main() {
     final router = _buildShellOnlyRouter();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: familyTestOverrides(FakeFamilyRemoteDataSource()),
+        overrides: [
+          ...familyTestOverrides(FakeFamilyRemoteDataSource()),
+          locationApiOff,
+        ],
         child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       ),
     );

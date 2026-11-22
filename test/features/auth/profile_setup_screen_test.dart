@@ -16,6 +16,7 @@ import 'package:eyye24_app/features/profile/domain/profile_update.dart';
 import 'package:eyye24_app/features/profile/presentation/providers/profile_providers.dart';
 
 import 'test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 
 late FakeAuthRemoteDataSource authRemote;
 late FakeAuthLocalStorage local;
@@ -25,6 +26,8 @@ late FakeProfilePhotoPicker picker;
 Widget _app() {
   final container = ProviderContainer(
     overrides: [
+      // A subscribed account lands on Home (no optional plan prompt).
+      ...activeSubscriptionOverrides,
       authRemoteDataSourceProvider.overrideWithValue(authRemote),
       authLocalStorageProvider.overrideWithValue(local),
       profileRemoteDataSourceProvider.overrideWithValue(profileRemote),

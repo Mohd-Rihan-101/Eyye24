@@ -9,6 +9,7 @@ import '../../../core/utils/app_logger.dart';
 import '../../auth/presentation/providers/auth_session_state.dart';
 import '../../sos/presentation/providers/sos_api_providers.dart';
 import '../domain/notification_payload.dart';
+import 'providers/notification_center_controller.dart';
 
 /// Which tab a tapped notification opens.
 ///
@@ -155,6 +156,7 @@ class NotificationTapRouter {
     if (location.startsWith('/auth/')) return; // Splash/OTP still navigating.
 
     _pending = null;
+    _markInboxRecordRead(pending);
     final destination = resolveNotificationDestination(
       pending,
       sosApiEnabled: _ref.read(sosApiEnabledProvider),
@@ -162,6 +164,29 @@ class NotificationTapRouter {
     router.go(destination.route);
     final pushed = destination.pushed;
     if (pushed != null) router.push(pushed);
+  }
+
+  /// `data.notification_id` is the backend's inbox record id (sent with SOS
+  /// pushes, see `SosController`). Once the session checks above have
+  /// passed, that record is marked read, whether or not it is loaded in the
+  /// Notification Center. Does nothing while the inbox API is off (the
+  /// controller has no remote then). A missing id is normal — not every
+  /// push carries one — and a malformed one is ignored.
+  void _markInboxRecordRead(NotificationPayload payload) {
+    final raw = payload.data['notification_id'];
+    if (raw == null) return;
+    final id = notificationPayloadId(raw);
+    if (id == null) {
+      AppLogger.warning(
+        'Notification with an invalid notification_id; not marking it read.',
+      );
+      return;
+    }
+    unawaited(
+      _ref
+          .read(notificationCenterProvider.notifier)
+          .markReadFromNotificationTap(id),
+    );
   }
 }
 

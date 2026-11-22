@@ -10,6 +10,7 @@ import 'package:eyye24_app/features/location/presentation/screens/family_map_scr
 
 import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import 'location_test_doubles.dart';
 
 Widget _app(RecordingInterceptor api) => ProviderScope(
   overrides: [
@@ -19,6 +20,7 @@ Widget _app(RecordingInterceptor api) => ProviderScope(
       ]),
     ),
     recordApiCalls(api),
+    locationApiOff,
   ],
   child: MaterialApp(theme: AppTheme.light, home: const FamilyMapScreen()),
 );

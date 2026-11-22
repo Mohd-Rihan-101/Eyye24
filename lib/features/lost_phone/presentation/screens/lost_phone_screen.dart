@@ -13,9 +13,11 @@ import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_screen_intro.dart';
 import '../../../../core/widgets/app_selectable_chip.dart';
+import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../../special_ring/domain/safety_device.dart';
 import '../../../special_ring/presentation/providers/devices_provider.dart';
 import '../../../special_ring/presentation/widgets/device_widgets.dart';
+import '../widgets/registered_devices_view.dart';
 
 /// Local "Track Location" lifecycle for the selected device.
 enum _TrackPhase { idle, locating, updated, unreachable }
@@ -27,6 +29,10 @@ enum _TrackPhase { idle, locating, updated, unreachable }
 /// and "Ring Phone" only change state on this screen, and the copy says so.
 /// There is no map component in the app yet, so the location is shown as a
 /// labelled panel rather than a fake map.
+///
+/// With `EYYE24_DEVICE_LIST_API` on, the screen instead lists the user's
+/// real registered devices ([RegisteredDevicesView], `GET /devices`); the
+/// sample preview below is then not shown.
 class LostPhoneScreen extends ConsumerStatefulWidget {
   const LostPhoneScreen({super.key});
 
@@ -70,6 +76,9 @@ class _LostPhoneScreenState extends ConsumerState<LostPhoneScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(deviceListApiEnabledProvider)) {
+      return const RegisteredDevicesView();
+    }
     final devices = ref.watch(devicesProvider);
 
     if (devices.isEmpty) {

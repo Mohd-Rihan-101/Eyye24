@@ -5,6 +5,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_icon_badge.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
@@ -14,6 +15,7 @@ import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_alert.dart';
 import '../providers/sos_live_controllers.dart';
+import '../widgets/sos_layout.dart';
 
 /// One real SOS alert: `GET /families/{id}/sos/{sos}`, plus Acknowledge
 /// (other members) and Resolve.
@@ -25,7 +27,11 @@ import '../providers/sos_live_controllers.dart';
 /// card that carries valid `family_id` / `sos_id`
 /// (`resolveNotificationDestination`).
 class SosAlertScreen extends ConsumerWidget {
-  const SosAlertScreen({super.key, required this.familyId, required this.sosId});
+  const SosAlertScreen({
+    super.key,
+    required this.familyId,
+    required this.sosId,
+  });
 
   final String familyId;
   final String sosId;
@@ -40,17 +46,14 @@ class SosAlertScreen extends ConsumerWidget {
 
     final Widget body;
     if (alert == null && state.isLoading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = const _Loading();
     } else if (alert == null) {
       body = _LoadError(
         message: state.loadError ?? 'Could not load this SOS alert.',
         onRetry: controller.load,
       );
     } else {
-      body = RefreshIndicator(
-        onRefresh: controller.load,
-        child: _AlertDetails(alert: alert, state: state, controller: controller),
-      );
+      body = _AlertDetails(alert: alert, state: state, controller: controller);
     }
     return AppScaffold(title: 'SOS Alert', body: body);
   }
@@ -76,87 +79,112 @@ class _AlertDetails extends ConsumerWidget {
         .where((group) => group.id == alert.familyId)
         .firstOrNull;
     final raisedByMe = userId != null && '$userId' == alert.triggeredBy;
-    final canResolve = alert.isActive &&
-        (raisedByMe || family?.isOwner == true || family?.myPermission == 'admin');
+    final canResolve =
+        alert.isActive &&
+        (raisedByMe ||
+            family?.isOwner == true ||
+            family?.myPermission == 'admin');
     final canAcknowledge = alert.isActive && !raisedByMe;
+    final showAcknowledge = canAcknowledge && !state.acknowledged;
     final triggeredAt = alert.triggeredAt;
     final resolvedAt = alert.resolvedAt;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+    final actions = [
+      if (showAcknowledge)
+        AppButton(
+          label: 'Acknowledge',
+          icon: Icons.front_hand_outlined,
+          variant: AppButtonVariant.emergency,
+          isLoading: state.busy == SosAlertAction.acknowledge,
+          onPressed: state.busy == null ? controller.acknowledge : null,
+        ),
+      if (canResolve)
+        AppButton(
+          label: raisedByMe ? "I'm Safe — Resolve" : 'Mark as Resolved',
+          variant: AppButtonVariant.outlined,
+          isLoading: state.busy == SosAlertAction.resolve,
+          onPressed: state.busy == null ? () => _resolve(context) : null,
+        ),
+    ];
+
+    return Column(
       children: [
-        _StatusBanner(active: alert.isActive),
-        const SizedBox(height: 16),
-        AppCard(
-          radius: 20,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _Row(label: 'Safe Circle', value: _familyName(family)),
-              const SizedBox(height: 12),
-              _Row(
-                label: 'Raised by',
-                value: raisedByMe ? 'You' : 'A member of this Safe Circle',
-              ),
-              if (triggeredAt != null) ...[
-                const SizedBox(height: 12),
-                _Row(
-                  label: 'Raised',
-                  value: formatNotificationTime(triggeredAt.toLocal()),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: controller.load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: sosContentPadding,
+              children: [
+                _StatusBanner(
+                  active: alert.isActive,
+                  raisedByMe: raisedByMe,
+                  acknowledged: state.acknowledged,
+                ),
+                if (state.actionError != null) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: AppNotice(
+                      tone: AppCardTone.warning,
+                      icon: Icons.error_outline_rounded,
+                      message: state.actionError!,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                SosDetailsCard(
+                  rows: [
+                    SosDetailRow(
+                      icon: Icons.groups_outlined,
+                      label: 'Safe Circle',
+                      value: _familyName(family),
+                    ),
+                    SosDetailRow(
+                      icon: Icons.person_outline_rounded,
+                      label: 'Raised by',
+                      value: raisedByMe
+                          ? 'You'
+                          : 'A member of this Safe Circle',
+                    ),
+                    if (triggeredAt != null)
+                      SosDetailRow(
+                        icon: Icons.schedule_rounded,
+                        label: 'Raised',
+                        value: formatNotificationTime(triggeredAt.toLocal()),
+                      ),
+                    SosDetailRow(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: 'Message',
+                      value: alert.message ?? 'No message',
+                    ),
+                    SosDetailRow(
+                      icon: Icons.location_on_outlined,
+                      label: 'Location',
+                      value: alert.hasLocation
+                          ? '${alert.latitude!.toStringAsFixed(5)}, '
+                                '${alert.longitude!.toStringAsFixed(5)}'
+                          : 'Not shared',
+                    ),
+                    if (resolvedAt != null)
+                      SosDetailRow(
+                        icon: Icons.task_alt_rounded,
+                        label: 'Resolved',
+                        value: formatNotificationTime(resolvedAt.toLocal()),
+                      ),
+                  ],
                 ),
               ],
-              const SizedBox(height: 12),
-              _Row(label: 'Message', value: alert.message ?? 'No message'),
-              const SizedBox(height: 12),
-              _Row(
-                label: 'Location',
-                value: alert.hasLocation
-                    ? '${alert.latitude!.toStringAsFixed(5)}, '
-                          '${alert.longitude!.toStringAsFixed(5)}'
-                    : 'Not shared',
-              ),
-              if (resolvedAt != null) ...[
-                const SizedBox(height: 12),
-                _Row(
-                  label: 'Resolved',
-                  value: formatNotificationTime(resolvedAt.toLocal()),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
-        if (state.actionError != null) ...[
-          const SizedBox(height: 12),
-          AppNotice(
-            tone: AppCardTone.warning,
-            icon: Icons.error_outline_rounded,
-            message: state.actionError!,
-          ),
-        ],
-        if (state.acknowledged) ...[
-          const SizedBox(height: 12),
-          const AppNotice(
-            tone: AppCardTone.success,
-            icon: Icons.check_circle_outline_rounded,
-            message: 'You acknowledged this alert.',
-          ),
-        ],
-        const SizedBox(height: 20),
-        if (canAcknowledge && !state.acknowledged) ...[
-          AppButton(
-            label: 'Acknowledge',
-            variant: AppButtonVariant.emergency,
-            isLoading: state.busy == SosAlertAction.acknowledge,
-            onPressed: state.busy == null ? controller.acknowledge : null,
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (canResolve)
-          AppButton(
-            label: raisedByMe ? "I'm Safe — Resolve" : 'Mark as Resolved',
-            variant: AppButtonVariant.outlined,
-            isLoading: state.busy == SosAlertAction.resolve,
-            onPressed: state.busy == null ? () => _resolve(context) : null,
+        if (actions.isNotEmpty)
+          SosBottomActions(
+            note: showAcknowledge
+                ? 'Acknowledging tells your Safe Circle you have seen this '
+                      'alert. It stays active until it is resolved.'
+                : null,
+            children: actions,
           ),
       ],
     );
@@ -194,12 +222,28 @@ class _ResolveDialogState extends State<_ResolveDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Resolve this SOS?'),
-      content: TextField(
-        controller: _note,
-        maxLength: SosRemoteDataSourceImpl.maxResolutionNoteLength,
-        minLines: 1,
-        maxLines: 3,
-        decoration: const InputDecoration(labelText: 'Note (optional)'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your Safe Circle will see that this alert is resolved.',
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _note,
+              maxLength: SosRemoteDataSourceImpl.maxResolutionNoteLength,
+              minLines: 1,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -215,17 +259,136 @@ class _ResolveDialogState extends State<_ResolveDialog> {
   }
 }
 
+/// The alert's state as the server reports it. Acknowledging never turns
+/// this green: an acknowledged alert is still active until resolved.
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.active});
+  const _StatusBanner({
+    required this.active,
+    required this.raisedByMe,
+    required this.acknowledged,
+  });
 
   final bool active;
+  final bool raisedByMe;
+
+  /// Whether this user acknowledged it in this session.
+  final bool acknowledged;
 
   @override
   Widget build(BuildContext context) {
-    return AppNotice(
-      tone: active ? AppCardTone.warning : AppCardTone.success,
-      icon: active ? Icons.sos_rounded : Icons.check_circle_outline_rounded,
-      message: active ? 'This SOS is active.' : 'This SOS has been resolved.',
+    final accent = active ? AppColors.sosEmergency : AppColors.success;
+    final title = active
+        ? 'This SOS is active.'
+        : 'This SOS has been resolved.';
+    final subtitle = !active
+        ? 'No further action is needed.'
+        : raisedByMe
+        ? 'Your Safe Circle has been alerted. Resolve it once you are safe.'
+        : acknowledged
+        ? 'It stays active until it is resolved.'
+        : 'A member of your Safe Circle needs help.';
+
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: active
+              ? AppColors.sosEmergencyBackground
+              : AppColors.successSoft,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accent.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: AppIconBadge(
+                icon: active ? Icons.sos_rounded : Icons.check_circle_rounded,
+                background: AppColors.surface,
+                foreground: accent,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTextStyles.titleMedium.copyWith(color: accent),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(subtitle, style: AppTextStyles.bodyMedium),
+                  if (acknowledged) ...[
+                    const SizedBox(height: 10),
+                    const _AcknowledgedChip(),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Neutral (not green) so it never reads as "resolved".
+class _AcknowledgedChip extends StatelessWidget {
+  const _AcknowledgedChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.borderStrong),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.done_all_rounded,
+            size: 16,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'You acknowledged this alert.',
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Semantics(
+        liveRegion: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text('Loading SOS alert…', style: AppTextStyles.bodyMedium),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -239,43 +402,40 @@ class _LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            AppButton(label: 'Retry', onPressed: onRetry),
-          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ExcludeSemantics(
+                child: AppIconBadge(
+                  icon: Icons.cloud_off_rounded,
+                  size: AppIconBadgeSize.large,
+                  background: AppColors.surfaceAlt,
+                  foreground: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.bodyLarge,
+                ),
+              ),
+              const SizedBox(height: 20),
+              AppButton(
+                label: 'Retry',
+                icon: Icons.refresh_rounded,
+                onPressed: onRetry,
+              ),
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label.toUpperCase(), style: AppTextStyles.labelSmall),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: AppTextStyles.bodyLarge.copyWith(color: AppColors.textPrimary),
-        ),
-      ],
     );
   }
 }

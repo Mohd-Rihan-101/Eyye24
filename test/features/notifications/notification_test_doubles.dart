@@ -227,9 +227,14 @@ class FakeNotificationHistoryRemoteDataSource
     return unreadCount ?? items.where((item) => !item.isRead).length;
   }
 
+  /// When set, every [markRead] waits for it (to test a request in flight).
+  Future<void>? markReadGate;
+
   @override
   Future<DateTime> markRead(String id) async {
     calls.add('read:$id');
+    final hold = markReadGate;
+    if (hold != null) await hold;
     if (markReadError != null) throw markReadError!;
     return DateTime.utc(2026, 10, 18, 10, 10);
   }

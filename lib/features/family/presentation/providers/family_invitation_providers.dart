@@ -78,7 +78,7 @@ class FamilyInviteState {
   /// Form-level error (permission, conflict, network, server...).
   final String? error;
 
-  /// Per-field errors keyed by API field: `mobile`, `relationship`,
+  /// Per-field errors keyed by API field: `name`, `mobile`, `relationship`,
   /// `permission`.
   final Map<String, String> fieldErrors;
 }
@@ -98,14 +98,17 @@ class FamilyInviteController extends Notifier<FamilyInviteState> {
 
   Future<InviteResult> send({
     required String? familyId,
+    required String name,
     required String mobile,
     required FamilyRelationship? relationship,
     required PermissionLevel? permission,
   }) async {
     if (state.isSending) return const InviteResult(InviteOutcome.busy);
 
+    final trimmedName = name.trim();
     final e164 = toE164Mobile(mobile);
     final fieldErrors = {
+      if (trimmedName.isEmpty) 'name': "Enter the member's name",
       if (mobile.trim().isEmpty)
         'mobile': 'Enter a mobile number'
       else if (e164 == null)
@@ -137,6 +140,7 @@ class FamilyInviteController extends Notifier<FamilyInviteState> {
           .read(familyRepositoryProvider)
           .inviteMember(
             familyId: familyId,
+            name: trimmedName,
             mobile: e164!,
             relationship: relationship!,
             permission: permission!,
@@ -161,7 +165,12 @@ class FamilyInviteController extends Notifier<FamilyInviteState> {
   Map<String, String> _fieldErrors(Object error) {
     if (error is! ValidationException) return const {};
     return {
-      for (final field in const ['mobile', 'relationship', 'permission'])
+      for (final field in const [
+        'name',
+        'mobile',
+        'relationship',
+        'permission',
+      ])
         if (error.fieldErrors[field] case [final first, ...]) field: first,
     };
   }

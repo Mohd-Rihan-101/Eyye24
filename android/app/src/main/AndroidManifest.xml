@@ -1,12 +1,34 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Screen Time: "Usage Access" special permission. Never granted at
+         install; the user turns it on in system Settings after EYYE24 explains
+         it and records their consent (ScreenTimeChannel.kt). Used only to read
+         which app was in the foreground and for how long. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions"/>
     <!-- Android 13+ runtime permission for showing notifications. Requested
          at sign-in by PushNotificationController, not at launch. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Live location sharing (Phase 1). Both are requested at runtime, in
+         context, only after the user chooses to share; the user may grant
+         approximate (coarse) only. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- geolocator's GeolocatorLocationService (foregroundServiceType
+         "location") keeps sharing while the screen is locked or the app is in
+         the background, with a persistent notification. It is started while
+         the app is visible, so ACCESS_BACKGROUND_LOCATION is deliberately NOT
+         requested. FOREGROUND_SERVICE_LOCATION is required on Android 14+. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:label="EYYE24"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -32,13 +54,24 @@
         <!-- FCM defaults for notifications the OS displays itself (app in
              background/terminated). The channel id must match
              AppNotificationChannel.general in
-             lib/features/notifications/domain/push_message.dart. -->
+             lib/features/notifications/domain/push_message.dart. It stays on
+             General: SOS pushes only get the SOS sound/vibration in these
+             states when the backend sends android.notification.channel_id
+             "eyye24_sos_alerts_v2" (docs/FCM_BACKEND_CONTRACT.md, section 2). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="eyye24_general" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_notification" />
+        <!-- Google Maps SDK key for the family map. Injected at build time from
+             MAPS_API_KEY in android/local.properties (git-ignored) or the
+             MAPS_API_KEY environment variable — never committed, never in
+             Dart. Empty when not configured: the map screen then shows a
+             notice instead of creating a map (the SDK would crash). -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${mapsApiKey}" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -54,6 +87,17 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Screen Time: app names for usage rows (launcher apps) and the home
+             screen app, whose time is excluded. Deliberately NOT
+             QUERY_ALL_PACKAGES. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
         </intent>
     </queries>
 </manifest>

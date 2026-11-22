@@ -25,13 +25,12 @@ class NotificationPage {
 /// `GET/PATCH /notifications/preferences` returns them: preference key ->
 /// enabled.
 ///
-/// Deliberately NOT mapped onto the Settings screen's local
-/// `NotificationPreference` values: the documented keys
-/// (`family_invitation`, `join_request`, `safety_reminder`,
-/// `subscription_reminder`) don't match the local ones (`family_invitations`,
-/// `sos_alerts`, `safety_reminders`, `general`), and the backend says
-/// emergency events can't be switched off. That mapping waits for the final
-/// key list.
+/// The documented keys (`family_invitation`, `join_request`,
+/// `safety_reminder`, `subscription_reminder`) don't match the Settings
+/// screen's local categories one-to-one. Settings maps only some of them
+/// (`NotificationPreference.serverKey`, behind
+/// `EYYE24_NOTIFICATION_PREFERENCES_API`); the final key list is still to be
+/// confirmed by the backend.
 class ServerNotificationPreferences {
   const ServerNotificationPreferences(this.values);
 

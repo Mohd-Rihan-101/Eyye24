@@ -11,8 +11,8 @@ final sosApiEnabledProvider = Provider<bool>(
 );
 
 /// The SOS endpoints over the shared authenticated client. Null while the
-/// API is switched off. Nothing in the UI reads it yet: the SOS screen
-/// stays a local demo.
+/// API is switched off; then `/sos` shows the local demo instead of the
+/// real flow.
 final sosRemoteDataSourceProvider = Provider<SosRemoteDataSource?>((ref) {
   if (!ref.watch(sosApiEnabledProvider)) return null;
   return SosRemoteDataSourceImpl(ref.watch(authApiClientProvider));

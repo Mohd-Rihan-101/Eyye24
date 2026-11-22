@@ -23,12 +23,19 @@ class AuthRepository {
   Future<SendOtpResult> resendOtp(String mobileE164) =>
       _remote.resendOtp(mobileE164);
 
-  /// Verifies the OTP and, on success, stores the returned access token.
+  /// Verifies the OTP and, on success, stores the returned access token. A
+  /// response without a usable token fails here, before anything is stored,
+  /// so it can never become a session.
   Future<VerifyOtpResult> verifyOtp({
     required String mobileE164,
     required String otp,
   }) async {
     final result = await _remote.verifyOtp(mobile: mobileE164, otp: otp);
+    if (result.accessToken.trim().isEmpty) {
+      throw const ServerException(
+        'Login could not be completed. Please try again.',
+      );
+    }
     await _local.saveToken(
       accessToken: result.accessToken,
       tokenType: result.tokenType,

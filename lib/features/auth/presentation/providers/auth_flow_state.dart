@@ -13,6 +13,7 @@ class AuthFlowState {
     this.isVerifyingOtp = false,
     this.otpError,
     this.resendCooldownSeconds = 0,
+    this.otpExpiresInSeconds = 0,
   });
 
   final String countryCode;
@@ -26,7 +27,13 @@ class AuthFlowState {
   final String? otpError;
   final int resendCooldownSeconds;
 
+  /// Countdown from the server's `expires_in`. Display only: the backend
+  /// still decides whether a submitted code has expired.
+  final int otpExpiresInSeconds;
+
   bool get canResend => otpRequested && resendCooldownSeconds <= 0;
+
+  bool get isOtpExpired => otpRequested && otpExpiresInSeconds <= 0;
 
   AuthFlowState copyWith({
     String? countryCode,
@@ -39,6 +46,7 @@ class AuthFlowState {
     String? otpError,
     bool clearOtpError = false,
     int? resendCooldownSeconds,
+    int? otpExpiresInSeconds,
   }) {
     return AuthFlowState(
       countryCode: countryCode ?? this.countryCode,
@@ -52,6 +60,7 @@ class AuthFlowState {
       otpError: clearOtpError ? null : (otpError ?? this.otpError),
       resendCooldownSeconds:
           resendCooldownSeconds ?? this.resendCooldownSeconds,
+      otpExpiresInSeconds: otpExpiresInSeconds ?? this.otpExpiresInSeconds,
     );
   }
 }

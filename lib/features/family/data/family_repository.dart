@@ -27,11 +27,13 @@ class FamilyRepository {
 
   Future<SentInvitation> inviteMember({
     required String familyId,
+    required String name,
     required String mobile,
     required FamilyRelationship relationship,
     required PermissionLevel permission,
   }) => _remote.inviteMember(
     familyId: familyId,
+    name: name.trim(),
     mobile: mobile,
     relationship: relationship,
     permission: permission,

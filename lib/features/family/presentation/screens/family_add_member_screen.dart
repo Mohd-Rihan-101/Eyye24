@@ -20,7 +20,8 @@ String? _validateMobile(String value) {
   return null;
 }
 
-/// "Add Family Member" form: Mobile Number, Relationship, Permission Level.
+/// "Add Family Member" form: Name, Mobile Number, Relationship, Permission
+/// Level.
 ///
 /// A valid submit sends the real `POST /families/{id}/invitations` (the
 /// backend sends the SMS) and, only once the backend has confirmed it,
@@ -39,6 +40,7 @@ class FamilyAddMemberScreen extends ConsumerStatefulWidget {
 
 class _FamilyAddMemberScreenState extends ConsumerState<FamilyAddMemberScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
   FamilyRelationship? _relationship;
   PermissionLevel? _permissionLevel;
@@ -46,6 +48,7 @@ class _FamilyAddMemberScreenState extends ConsumerState<FamilyAddMemberScreen> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _mobileController.dispose();
     super.dispose();
   }
@@ -62,6 +65,7 @@ class _FamilyAddMemberScreenState extends ConsumerState<FamilyAddMemberScreen> {
         .read(familyInviteProvider.notifier)
         .send(
           familyId: familyId,
+          name: _nameController.text,
           mobile: '$defaultCountryCode${_mobileController.text.trim()}',
           relationship: _relationship,
           permission: _permissionLevel,
@@ -139,6 +143,26 @@ class _FamilyAddMemberScreenState extends ConsumerState<FamilyAddMemberScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const AuthFieldLabel('Name'),
+              TextFormField(
+                controller: _nameController,
+                keyboardType: TextInputType.name,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  hintText: "Enter member's full name",
+                ),
+                validator: (value) => (value ?? '').trim().isEmpty
+                    ? "Enter the member's name"
+                    : null,
+                forceErrorText: invite.fieldErrors['name'],
+                enabled: !invite.isSending,
+                onChanged: (_) {
+                  ref.read(familyInviteProvider.notifier).clearErrors();
+                  setState(() => _touched = true);
+                },
+              ),
+              const SizedBox(height: 16),
               const AuthFieldLabel('Mobile Number'),
               TextFormField(
                 controller: _mobileController,

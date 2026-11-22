@@ -3,10 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
+import 'package:eyye24_app/features/location/domain/location_access.dart';
 import 'package:eyye24_app/features/location/presentation/providers/location_permission_controller.dart';
+import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
 import 'package:eyye24_app/features/location/presentation/screens/location_permission_screen.dart';
 
-Widget _app() => ProviderScope(
+import 'location_test_doubles.dart';
+
+Widget _app({FakeDeviceLocationService? device}) => ProviderScope(
+  overrides: [
+    locationApiEnabledProvider.overrideWithValue(true),
+    deviceLocationServiceProvider.overrideWithValue(
+      device ?? FakeDeviceLocationService(),
+    ),
+  ],
   child: MaterialApp.router(
     routerConfig: GoRouter(
       initialLocation: RoutePaths.locationPermission,
@@ -44,17 +54,35 @@ void main() {
     expect(find.text('Not Now'), findsOneWidget);
   });
 
-  testWidgets('Allow Location Access continues to Tracking Mode', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_app());
+  testWidgets('Allow Location Access asks the system for location permission '
+      'and continues to Tracking Mode', (tester) async {
+    final device = FakeDeviceLocationService(
+      access: const LocationAccess(LocationAccessStatus.denied),
+      afterRequest: grantedPrecise,
+    );
+    await tester.pumpWidget(_app(device: device));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Allow Location Access'));
     await tester.tap(find.text('Allow Location Access'));
     await tester.pumpAndSettle();
 
+    expect(device.requestCount, 1);
+    // Asking for permission never starts sharing by itself.
+    expect(device.listenCount, 0);
     expect(find.text('TRACKING MODE STUB'), findsOneWidget);
+  });
+
+  testWidgets('Not Now never asks the system for permission', (tester) async {
+    final device = FakeDeviceLocationService();
+    await tester.pumpWidget(_app(device: device));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Not Now'));
+    await tester.tap(find.text('Not Now'));
+    await tester.pumpAndSettle();
+
+    expect(device.requestCount, 0);
   });
 
   testWidgets('Not Now records a local skip and still continues', (

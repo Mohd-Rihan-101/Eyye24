@@ -36,6 +36,10 @@ enum PushPermissionStatus {
 /// Android notification channels. Users control sound/importance per
 /// channel in system settings, so SOS alerts get their own channel and can
 /// stay loud even if general notifications are silenced.
+///
+/// Android fixes a channel's sound and vibration when it is first created,
+/// so changing either needs a NEW channel id. [sosAlerts] is on `_v2` (its
+/// own sound + vibration pattern); see [legacySosAlertsChannelId].
 enum AppNotificationChannel {
   general(
     id: 'eyye24_general',
@@ -43,7 +47,7 @@ enum AppNotificationChannel {
     description: 'Family invitations and other account updates.',
   ),
   sosAlerts(
-    id: 'eyye24_sos_alerts',
+    id: 'eyye24_sos_alerts_v2',
     name: 'SOS alerts',
     description: 'Emergency alerts from your family members.',
   );
@@ -60,3 +64,8 @@ enum AppNotificationChannel {
   final String name;
   final String description;
 }
+
+/// The SOS channel used before it got its own sound and vibration. No
+/// longer created or used; on installs that already have it, it is left in
+/// place (not deleted) so the user's settings aren't touched without asking.
+const legacySosAlertsChannelId = 'eyye24_sos_alerts';

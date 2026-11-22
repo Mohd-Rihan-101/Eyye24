@@ -35,12 +35,14 @@ class InviteMemberScreen extends ConsumerStatefulWidget {
 }
 
 class _InviteMemberScreenState extends ConsumerState<InviteMemberScreen> {
+  final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
   FamilyRelationship? _relationship;
   PermissionLevel? _permissionLevel;
 
   @override
   void dispose() {
+    _nameController.dispose();
     _mobileController.dispose();
     super.dispose();
   }
@@ -55,6 +57,7 @@ class _InviteMemberScreenState extends ConsumerState<InviteMemberScreen> {
         .read(familyInviteProvider.notifier)
         .send(
           familyId: familyId,
+          name: _nameController.text,
           mobile: _mobileController.text,
           relationship: _relationship,
           permission: _permissionLevel,
@@ -112,6 +115,17 @@ class _InviteMemberScreenState extends ConsumerState<InviteMemberScreen> {
               style: AppTextStyles.bodySmall.copyWith(
                 color: AppColors.textSecondary,
               ),
+            ),
+            const SizedBox(height: AppConstants.spacingLg),
+
+            AppTextField(
+              controller: _nameController,
+              label: 'Name',
+              hintText: "Enter member's full name",
+              keyboardType: TextInputType.name,
+              enabled: !invite.isSending,
+              errorText: invite.fieldErrors['name'],
+              onChanged: (_) => _edited(),
             ),
             const SizedBox(height: AppConstants.spacingLg),
 

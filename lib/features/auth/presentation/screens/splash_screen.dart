@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/router/route_paths.dart';
+import '../../../subscription/presentation/providers/plan_prompt_controller.dart';
 import '../providers/auth_session_controller.dart';
 import '../providers/auth_session_state.dart';
 import '../widgets/auth_layout.dart';
@@ -47,10 +48,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     switch (session.status) {
       case AuthSessionStatus.authenticated:
         _navigated = true;
-        context.go(
-          session.isProfileComplete
-              ? RoutePaths.home
-              : RoutePaths.authProfileSetup,
+        if (!session.isProfileComplete) {
+          context.go(RoutePaths.authProfileSetup);
+          return;
+        }
+        // Home with an active plan, otherwise the optional plan prompt —
+        // decided after this account's subscription check finishes.
+        unawaited(
+          ref.read(planPromptProvider.notifier).landingRoute().then((route) {
+            if (mounted) context.go(route);
+          }),
         );
       case AuthSessionStatus.unauthenticated:
         _navigated = true;

@@ -68,6 +68,10 @@ abstract final class RoutePaths {
   static const String securityPayment = '/security/payment';
   static const String securityPaymentSuccess = '/security/payment-success';
 
+  /// After a LOCAL DEMO payment (no real money): clearly labelled as demo.
+  static const String securityDemoPaymentSuccess =
+      '/security/demo-payment-success';
+
   /// Home Quick Actions and Safety Reminder (UI/local state only — no
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
   static const String specialRing = '/special-ring';
@@ -75,6 +79,10 @@ abstract final class RoutePaths {
   static const String contactCall = '/contact/call';
   static const String contactWhatsApp = '/contact/whatsapp';
   static const String safetyReminder = '/safety-reminder';
+
+  /// Screen Time dashboard, from Home Quick Actions. Android: Usage Access;
+  /// iPhone: Apple's Screen Time report. Nothing is blocked.
+  static const String screenTime = '/screen-time';
 
   /// Notification Center, opened from the Home header bell. Pushed on top of
   /// the shell, not a bottom-nav tab.

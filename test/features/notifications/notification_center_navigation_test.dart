@@ -18,6 +18,7 @@ import 'package:eyye24_app/main.dart';
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 
 /// Tapping a card in the Notification Center, through the REAL router and
 /// tap router (the screen test records taps instead). Covers what a card tap
@@ -29,6 +30,7 @@ Future<ProviderContainer> _openNotificationCenter(
 }) async {
   final container = ProviderContainer(
     overrides: [
+      ...activeSubscriptionOverrides,
       authRemoteDataSourceProvider.overrideWithValue(
         FakeAuthRemoteDataSource()
           ..fetchMeImpl = () async =>

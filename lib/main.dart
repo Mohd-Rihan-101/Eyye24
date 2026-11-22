@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'features/location/presentation/providers/location_providers.dart';
+import 'features/location/presentation/providers/location_tracking_controller.dart';
 import 'features/notifications/data/firebase_background_handler.dart';
 import 'features/notifications/presentation/providers/push_notification_controller.dart';
+import 'features/notifications/presentation/widgets/inbox_resume_refresher.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -27,6 +30,12 @@ Future<void> main() async {
   unawaited(
     container.read(pushNotificationControllerProvider.notifier).start(),
   );
+  // Live location sharing follows the signed-in session app-wide. It never
+  // starts tracking on its own: only a choice the user made on this device,
+  // still enabled on the server, resumes it.
+  if (container.read(locationApiEnabledProvider)) {
+    container.read(locationTrackingControllerProvider.notifier).start();
+  }
   runApp(
     UncontrolledProviderScope(container: container, child: const EyyeApp()),
   );
@@ -44,6 +53,8 @@ class EyyeApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       routerConfig: router,
+      builder: (context, child) =>
+          InboxResumeRefresher(child: child ?? const SizedBox.shrink()),
     );
   }
 }

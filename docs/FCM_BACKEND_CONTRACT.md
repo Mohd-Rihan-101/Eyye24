@@ -2,15 +2,11 @@
 
 Audience: the EYYE24 Laravel backend developer.
 
-The Flutter app now receives Firebase Cloud Messaging (FCM) pushes, but it
-**does not yet tell the backend which device belongs to which user**: the
-device routes exist, but their request/response bodies are not documented.
-The app does not guess payloads: until section 1 is answered, the app holds
-its FCM token locally and reports `awaitingBackendContract`. No
-user-targeted push can be delivered until then.
-
-Once section 1 is answered, wiring it is one `DeviceTokenRemoteDataSource`
-implementation (the paths are already in `ApiEndpoints`).
+The Flutter app receives Firebase Cloud Messaging (FCM) pushes and
+registers each installation's FCM token with the backend
+(`POST /devices/register`, section 1). Section 1.1 covers the device list
+(`GET /devices`); the remaining sections cover the proposed notification,
+SOS and safety-check APIs.
 
 - Base URL: `https://eyye24.com/api/v1`
 - Firebase project: `eyye24-48ce8`
@@ -26,7 +22,8 @@ POST   /devices/register   {device_id, device_name, platform, fcm_token, app_ver
        -> data.id         (database id, user_devices.id — used for DELETE)
           data.device_id  (echo of the installation id the app sent)
 DELETE /devices/{id}       id = data.id, NOT the installation id
-GET    /devices            not used by the app
+GET    /devices            Lost Phone device list only, see 1.1 (never used
+                           by registration or logout)
 ```
 
 The app sends `device_id` = a random per-installation id
@@ -78,6 +75,112 @@ noted in "Still to confirm".
 4. Does `POST /auth/logout` delete the device rows tied to the revoked
    access token? (Safety net when the app's delete failed, e.g. offline.)
 
+### 1.1 Device list (`GET /devices`) — Lost Phone, disabled
+
+None of the three API documents gives a response for this route (the
+Postman "List My Devices" request has no description or saved response).
+The schema below is from one successful Postman response shared by the
+team (2026-10-20); ids and timestamps there were examples:
+
+```
+GET /devices   (Bearer)  -> 200
+{
+  "success": true,
+  "data": [
+    {
+      "id": <int>,                 user_devices.id (the DELETE id)
+      "device_id": "<string>",     installation id sent at register
+      "device_name": "<string>",
+      "platform": "android" | "ios",
+      "app_version": "<string>",
+      "is_active": <bool>,
+      "last_seen_at": "<ISO 8601 UTC>"
+    }
+  ]
+}
+```
+
+Implemented 2026-10-24 as `DeviceListRemoteDataSource` /
+`RegisteredDevice`, shown on the **Lost Phone** screen only, behind
+`--dart-define=EYYE24_DEVICE_LIST_API=true` (**off by default**; with it off
+Lost Phone keeps its sample preview). Special Ring is unchanged and still
+uses sample devices. Unit- and widget-tested against fake HTTP, and
+verified live once (below).
+
+Live verification (2026-10-24, Android emulator, debug build run with
+`--dart-define=EYYE24_DEVICE_LIST_API=true`, the developer's own signed-in
+account):
+- Opening Lost Phone made the authenticated `GET /devices` against
+  https://eyye24.com and it succeeded: the response parsed and the app
+  displayed two registered devices.
+- The only action taken was opening the Lost Phone tile from Home. Ring
+  Phone and Track Location were not tapped.
+- The response contained two registered Android devices. The app rendered
+  both with name, platform, app version (`1.0.0`), status **Active**
+  (`is_active`) and a readable last-seen date/time, and labelled one
+  "This device" (matched by installation id against `device_id`).
+- Ring Phone and Track Location stayed disabled, with the "not available
+  yet" notice shown.
+- No write request was intentionally triggered during the manual
+  verification (no SOS, ring or other action). Individual network requests
+  were not visible in the captured Flutter logs, so the absence of all
+  write requests (e.g. anything the app sends on its own at start-up) was
+  not independently verified.
+
+Observations from that run — open questions, not confirmed backend
+defects:
+1. **Older registration still listed as active.** One of the two devices
+   is not this installation; it is probably an earlier install or a
+   cleared-data run of the app on the same emulator, which gets a new
+   installation id. It is still `is_active: true`. Should the backend
+   deactivate older rows (e.g. same user, same physical device), or is
+   this expected until that installation logs out?
+2. **`last_seen_at` looked stale.** "This device" showed a last-seen time
+   of 21 Oct, although the app had just been started on 24 Oct. The app
+   only calls `POST /devices/register` when the FCM token is not yet
+   registered for the user, so a normal app start sends nothing. What
+   updates `last_seen_at` (see question 3 below)?
+3. **Generic device names.** Both devices are named "Android device",
+   which is the generic `device_name` the app sends at registration
+   (`deviceNameFor`), so devices can't be told apart by name. Sending a
+   more specific name would be an app-side registration change, not made
+   here; is a backend-side default or rename planned?
+
+What the app does:
+- Requires `id` (positive int or non-empty string) and `device_id`
+  (non-empty string) on every item. `device_name`, `platform`,
+  `app_version`, `is_active` and `last_seen_at` may be null or absent
+  (shown as unknown / "Not reported"); a wrong type, or an unparseable
+  `last_seen_at`, rejects the whole response rather than showing part of
+  it. A `last_seen_at` without a zone is read as UTC.
+- Ignores any other field. An `fcm_token`, if ever returned, is not kept or
+  shown — please don't return it.
+- Shows `is_active` as Active / Inactive, never "Online": there is no
+  online-status field. Inactive devices are listed.
+- Marks "This device" by matching this installation's id against
+  `device_id`, or the `data.id` this installation got from
+  `POST /devices/register` (for the same user) against `id`. The two ids
+  are never compared with each other.
+- Ringing and location tracking stay disabled on the screen ("not
+  available yet"); no device is contacted.
+
+Still to confirm (device list):
+1. Is the list paginated or capped? The app reads one response with no
+   `meta`; more devices than one page would be silently missing.
+2. Are deactivated devices (after `DELETE`) returned with
+   `is_active: false`, or removed? Is a deactivated row reactivated when
+   the same installation registers again?
+3. When is `last_seen_at` updated (each register call, each authenticated
+   request, each FCM send)? Can it be null for a new row?
+4. Is `is_active` always a JSON boolean (a model cast), never `1`/`0`?
+   The app rejects `1`/`0`.
+5. Confirm the list never includes `fcm_token`, and contains only the
+   authenticated user's devices.
+6. Allowed `platform` values (only `android` / `ios`?).
+7. For Special Ring (not implemented): this route lists only the caller's
+   own devices. Ringing a family member's device needs a way to list that
+   member's ringable `user_devices.id` values.
+
 ### App behaviour once wired
 
 | Event | App call |
@@ -126,6 +229,41 @@ answer:
   are mandatory (cannot be switched off)?
 - Does the FCM `data` block include the inbox notification id, so a tapped
   push can be marked read?
+
+App behaviour added 2026-10-24 (inbox flag still **off** by default;
+tested against fakes only, never run against the real backend):
+- **Tapped system notification:** if its `data.notification_id` is a
+  positive integer (as a decimal string, max 18 digits), the app sends
+  `PATCH /notifications/{notification_id}/read` once the session checks
+  pass (signed in, profile complete, `recipient_user_id` matches), even if
+  that record isn't loaded in the Notification Center. Then it reloads the
+  list and unread count. A missing or malformed id marks nothing. A failure
+  isn't shown to the user; the list is still reloaded.
+  **Please confirm `notification_id` is sent for every type that has an
+  inbox record**; today it is only known for `sos` (backend source).
+- **App returns to the foreground:** the list and unread count are
+  reloaded, at most once every 30 seconds since the last load, so pushes
+  that arrived in the background update the Home badge.
+
+Open, needs the backend developer:
+1. **`created_at` (contract conflict).** `FCM-apis.txt` API 4 includes
+   `created_at` on every list item, but `API_EXAMPLES-FCM.txt` leaves out
+   `created_at` and `data`. The app keeps `created_at` **required**: a
+   page with any item missing it fails to load ("unexpected response")
+   rather than showing items without a time. Please confirm every item of
+   `GET /notifications` always includes `created_at` (ISO 8601).
+2. **API 9 `POST /notifications/{id}/acknowledge` has no caller.** The data
+   source exists (`NotificationAcknowledgeRemoteDataSource`), but nothing in
+   the app calls it until its meaning is settled. The SOS alert screen
+   acknowledges the SOS event itself through
+   `POST /families/{f}/sos/{s}/acknowledge` (API 15). Please define:
+   - which notification types are "actionable";
+   - whether acknowledging the SOS (API 15) also updates the inbox record,
+     and whether API 9 creates an SOS acknowledgement or only flags the
+     inbox row;
+   - whether a repeated call returns `409` or an idempotent `200`.
+   Calling both, or only API 9, could double-count or miss the SOS
+   acknowledgement, so the app won't guess.
 
 ### Production note
 
@@ -293,8 +431,9 @@ Unresolved (needed before the SOS flag is turned on):
    `sos_alert` as an explicit alias. Remaining: (a) the backend's
    `FcmService` sets no `android.notification.channel_id`, so while the app
    is in the background/terminated the OS shows SOS pushes on the default
-   (`eyye24_general`) channel — please send `channel_id:
-   "eyye24_sos_alerts"` for `sos`; (b) tap routing to the alert screen
+   (`eyye24_general`) channel, with the normal sound — please send
+   `channel_id: "eyye24_sos_alerts_v2"` for `sos` (changed 2026-10-25 from
+   `eyye24_sos_alerts`, see 2.1); (b) tap routing to the alert screen
    is done (see above).
 2. The real responses (a sample of each, plus `403` / `404` / `409` /
    `422`), and whether the routes are deployed.
@@ -352,7 +491,7 @@ All `data` values must be **strings** (FCM requirement).
 | `type` | Android `channel_id` | Opens (today) |
 | --- | --- | --- |
 | `family_invitation` | `eyye24_general` | Pending Invitations over the Safe Circle tab; a valid `invitation_id` highlights that invitation |
-| `sos` (also accepted: `sos_alert`) | `eyye24_sos_alerts` | Home; with `EYYE24_SOS_API` on and valid `family_id` + `sos_id`, that SOS alert over Home |
+| `sos` (also accepted: `sos_alert`) | `eyye24_sos_alerts_v2` | Home; with `EYYE24_SOS_API` on and valid `family_id` + `sos_id`, that SOS alert over Home |
 | anything else | `eyye24_general` | Home |
 
 `sos` is the backend's type (`SosController`); its `data` carries
@@ -365,6 +504,40 @@ token; the id only picks which card to highlight, and a missing or malformed
 id opens the list without one. For `sos`, `family_id` and `sos_id` are required
 to open the alert; they are only a hint — the alert is loaded with the
 user's token and the server must refuse (`403`/`404`) one they may not see.
+
+### 2.1 SOS sound and vibration (app side done 2026-10-25; backend change needed)
+
+The app creates channel `eyye24_sos_alerts_v2` with its own sound
+(`res/raw/eyye24_sos_alert.wav`, ~1.3 s, played once) and an "SOS" Morse
+vibration (~3.3 s, once). Android fixes a channel's sound and vibration when
+it is created, so the earlier `eyye24_sos_alerts` channel could not be
+changed; it is no longer created or used, and on devices that already have
+it, it is left as is.
+
+- **Foreground:** the app shows SOS pushes itself on the new channel —
+  nothing needed from the backend.
+- **Background / closed:** Android shows the push itself, on the channel the
+  message names. Without one it uses the manifest default `eyye24_general`
+  (normal sound, normal vibration). **Required backend change**, for
+  `type: sos` only:
+
+  ```json
+  "android": {
+    "priority": "HIGH",
+    "notification": { "channel_id": "eyye24_sos_alerts_v2" }
+  }
+  ```
+
+  Keep the `notification` block (title/body) and the `data` block as today.
+  Do not add a `sound` field: on Android 8+ the channel's sound is used
+  regardless. Other types keep `eyye24_general` (or no `channel_id`).
+- The channel exists only once the updated app has been opened at least
+  once (it is created at startup). Before that, a `channel_id` the device
+  doesn't know falls back to `eyye24_general`.
+
+**Not yet verified:** no backend-sent SOS push has been received; the
+background/terminated SOS sound is unverified until the backend sends the
+field above and it is checked on a device.
 
 ### Security expectations
 
@@ -387,9 +560,10 @@ user's token and the server must refuse (`403`/`404`) one they may not see.
 | App registers token with backend | Implemented and wired (2026-10-19). Real `POST /devices/register` from the app verified on the emulator (Settings: "This device is registered"). Logout delete not yet verified against the real backend |
 | Notification inbox `GET /notifications` | The earlier 500 (`App\Model\UserNotification` not found) is gone: now 200, but `data: []`, `total: 0` even after a family invitation was created — backend developer investigating. Inbox stays behind `EYYE24_NOTIFICATION_INBOX_API` until real records appear |
 | Read-only live tests (2026-10-19, test account, run by the developer) | PASS: `GET /notifications` (documented shape incl. `meta`, empty list), `GET /notifications/unread-count`, `GET /notifications/preferences`. Not run: `unread_only=1`, invalid-token check, any mutation test |
-| Notification inbox / unread count / read / read-all / acknowledge | Implemented to the documented (proposed) contract, behind `--dart-define=EYYE24_NOTIFICATION_INBOX_API=true` (off by default). Unit-tested against fakes. Real backend: the read-only GETs above pass; mark-read, read-all and acknowledge are **unverified** |
+| Notification inbox / unread count / read / read-all / acknowledge | Implemented to the documented (proposed) contract, behind `--dart-define=EYYE24_NOTIFICATION_INBOX_API=true` (off by default). Unit-tested against fakes. Real backend: the read-only GETs above pass; mark-read, read-all and acknowledge are **unverified**. 2026-10-24 (fake-tested): a tapped push's `notification_id` marks that record read; foreground resume reloads the list and unread count (30 s throttle). Acknowledge (API 9) has **no caller** pending backend clarification; the `created_at` conflict is open (see 1.4) |
 | Notification preferences in Settings | Integrated behind `--dart-define=EYYE24_NOTIFICATION_PREFERENCES_API=true` (off by default) — see 1.6. GET and PATCH verified live in Postman (2026-10-20, test account, values restored to `true`). The app's own PATCH path is fake-tested only |
 | Notification record creation / FCM delivery from backend events | **Unverified** — inbox empty; no backend-sent push received yet |
+| Device list `GET /devices` (Lost Phone) | Implemented behind `--dart-define=EYYE24_DEVICE_LIST_API=true` (off by default, 2026-10-24) — see 1.1. Schema from one team-shared Postman response. Fake-tested, and **verified live once** (2026-10-24, Android emulator, flag on): two Android devices listed with status, version, last seen and "This device"; Ring/Track stayed disabled and were not tapped; no write request intentionally triggered (requests not visible in logs, so not independently verified). Open questions from that run in 1.1 |
 | `DELETE /devices/{id}` and device clean-up on `/auth/logout` | **Unverified** against the real backend (needs an approved logout test) |
 | Safety Check `POST /families/{id}/safety-check` | Data layer implemented behind `EYYE24_SAFETY_CHECK_API` (off), fake-HTTP tested, **not wired to UI, never called live** — see 1.5 |
 | SOS trigger / details / acknowledge / resolve | Data layer + UI (SOS screen, alert screen) behind `EYYE24_SOS_API` (off, 2026-10-20). Fake-tested only, **never called live** — see 1.7. Push type `sos` handled as SOS (2026-10-20, fake-tested; not yet seen from the real backend). Tapped SOS pushes open the alert screen (flag on, valid ids; fake-tested); backend sends no SOS `channel_id` |

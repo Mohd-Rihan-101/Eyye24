@@ -12,9 +12,10 @@ import '../domain/notification_payload.dart';
 ///
 /// PROPOSED contract: the routes exist on the server, but the backend has
 /// not confirmed they are implemented and tested, so
-/// `notificationHistoryRemoteDataSourceProvider` stays null and nothing
-/// calls this yet. [NotificationRemoteDataSourceImpl] follows the
-/// documented responses exactly.
+/// `notificationHistoryRemoteDataSourceProvider` is null unless the app is
+/// built with `EYYE24_NOTIFICATION_INBOX_API=true`; the Notification Center
+/// and Home badge use it then. [NotificationRemoteDataSourceImpl] follows
+/// the documented responses exactly.
 ///
 /// Every call throws the usual `AppException`s on failure.
 abstract class NotificationHistoryRemoteDataSource {
@@ -36,8 +37,9 @@ abstract class NotificationHistoryRemoteDataSource {
 }
 
 /// `GET/PATCH /notifications/preferences` (APIs 8 and 13) — proposed
-/// contract, not wired to the Settings screen; see
-/// [ServerNotificationPreferences] for why.
+/// contract. Used by Settings → Notifications when the app is built with
+/// `EYYE24_NOTIFICATION_PREFERENCES_API=true`, for the categories mapped
+/// through `NotificationPreference.serverKey`.
 abstract class NotificationPreferencesRemoteDataSource {
   Future<ServerNotificationPreferences> fetchPreferences();
 

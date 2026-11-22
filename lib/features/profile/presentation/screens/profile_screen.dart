@@ -45,9 +45,10 @@ class ProfileScreen extends ConsumerWidget {
               SettingsTile(
                 icon: Icons.workspace_premium_outlined,
                 title: 'Subscription',
-                subtitle: 'Plans and uninstall protection',
-                onTap: () =>
-                    context.push(RoutePaths.securityUninstallProtection),
+                subtitle: 'Your plan and its validity',
+                // Choose Plan shows the current plan; it only offers a
+                // purchase when there is no active one.
+                onTap: () => context.push(RoutePaths.securityPlans),
               ),
               SettingsTile(
                 icon: Icons.notifications_none_rounded,

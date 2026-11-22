@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -465,6 +466,15 @@ class _SosScreenState extends ConsumerState<SosScreen> {
 class _DemoNotice extends StatelessWidget {
   const _DemoNotice();
 
+  /// Debug builds only. `EYYE24_SOS_API` is compile-time, so any build or
+  /// `flutter run` without it (e.g. a plain `flutter run`, which also
+  /// reinstalls over a live APK) lands here; this says so instead of
+  /// leaving it to guesswork.
+  static const debugBuildHint =
+      ' This debug build was compiled without EYYE24_SOS_API=true. For the '
+      'live SOS flow, rebuild with '
+      '--dart-define-from-file=dart_defines/live_sos.json.';
+
   @override
   Widget build(BuildContext context) {
     return const AppNotice(
@@ -472,7 +482,8 @@ class _DemoNotice extends StatelessWidget {
       icon: Icons.science_outlined,
       message:
           'Demo mode: SOS alerts are not connected yet. Completing this flow '
-          'does not send an alert to anyone.',
+          'does not send an alert to anyone.'
+          '${kDebugMode ? debugBuildHint : ''}',
     );
   }
 }

@@ -25,6 +25,15 @@ class InstallationIdStore {
   Future<String> read({required String platform}) =>
       _id ??= _readOrCreate(platform);
 
+  /// The stored id, or null if none has been generated yet. Never creates
+  /// one — for telling which listed device is this installation.
+  Future<String?> readExisting() async {
+    final pending = _id;
+    if (pending != null) return pending;
+    final stored = await _store.read(storageKey);
+    return stored == null || stored.isEmpty ? null : stored;
+  }
+
   Future<String> _readOrCreate(String platform) async {
     final stored = await _store.read(storageKey);
     if (stored != null && stored.isNotEmpty) return stored;

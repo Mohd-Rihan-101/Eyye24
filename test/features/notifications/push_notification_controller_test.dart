@@ -753,6 +753,58 @@ void main() {
       expect(h.local.shown, hasLength(1));
     });
 
+    test('the same SOS delivered twice is shown (and so sounds) once and '
+        'listed once', () async {
+      final h = _Harness();
+      await h.start();
+      await h.signIn();
+
+      const sos = PushMessage(
+        messageId: 'm-sos-dup',
+        title: 'Emergency SOS',
+        data: {'type': 'sos', 'sos_id': '501', 'family_id': '12'},
+      );
+      h.messaging
+        ..emitForeground(sos)
+        ..emitForeground(sos);
+      await pumpEventQueue();
+
+      expect(h.local.shown, hasLength(1));
+      expect(h.local.shown.single.channel, AppNotificationChannel.sosAlerts);
+      expect(h.container.read(notificationCenterProvider).items, hasLength(1));
+    });
+
+    test('an SOS with missing or malformed ids is still shown on the SOS '
+        'channel, without throwing', () async {
+      final h = _Harness();
+      await h.start();
+      await h.signIn();
+
+      h.messaging
+        ..emitForeground(
+          const PushMessage(
+            messageId: 'm-sos-noids',
+            title: 'Emergency SOS',
+            data: {'type': 'sos'},
+          ),
+        )
+        ..emitForeground(
+          const PushMessage(
+            messageId: 'm-sos-bad',
+            title: 'Emergency SOS',
+            data: {'type': 'sos', 'sos_id': 'abc', 'family_id': '-1'},
+          ),
+        );
+      await pumpEventQueue();
+
+      expect(
+        h.local.shown.map((n) => n.channel),
+        [AppNotificationChannel.sosAlerts, AppNotificationChannel.sosAlerts],
+      );
+      expect(h.container.read(pushNotificationControllerProvider).error, isNull);
+      expect(h.taps.taps, isEmpty, reason: 'showing never navigates');
+    });
+
     test(
       'are not shown locally when the OS already presents them (iOS)',
       () async {

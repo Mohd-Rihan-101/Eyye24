@@ -9,6 +9,7 @@ SosAlert sosTestAlert({
   String familyId = '10',
   String triggeredBy = sosTestMe,
   SosStatus status = SosStatus.active,
+  DateTime? resolvedAt,
 }) => SosAlert(
   sosId: sosId,
   familyId: familyId,
@@ -16,6 +17,7 @@ SosAlert sosTestAlert({
   status: status,
   message: 'Need help',
   triggeredAt: DateTime.utc(2026, 10, 20, 9),
+  resolvedAt: resolvedAt,
 );
 
 class FakeSosRemoteDataSource implements SosRemoteDataSource {
@@ -24,10 +26,17 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   final List<String> acknowledgeCalls = [];
   final List<({String sosId, String? note})> resolveCalls = [];
 
+  /// The family id of every details / acknowledge / resolve call, in order.
+  final List<String> alertFamilyIds = [];
+
   Future<SosAlert> Function(String familyId)? triggerImpl;
   SosAlert details = sosTestAlert();
+  Object? detailsError;
   Object? acknowledgeError;
   Object? resolveError;
+
+  /// What [details] becomes once a resolve succeeds, as on the server.
+  SosAlert? detailsAfterResolve;
 
   @override
   Future<SosAlert> trigger({
@@ -46,6 +55,8 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
     required String sosId,
   }) async {
     detailCalls.add(sosId);
+    alertFamilyIds.add(familyId);
+    if (detailsError != null) throw detailsError!;
     return details;
   }
 
@@ -55,6 +66,7 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
     required String sosId,
   }) async {
     acknowledgeCalls.add(sosId);
+    alertFamilyIds.add(familyId);
     if (acknowledgeError != null) throw acknowledgeError!;
     return SosAcknowledgement(sosId: sosId, userId: sosTestMe);
   }
@@ -66,7 +78,9 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
     String? resolutionNote,
   }) async {
     resolveCalls.add((sosId: sosId, note: resolutionNote));
+    alertFamilyIds.add(familyId);
     if (resolveError != null) throw resolveError!;
+    details = detailsAfterResolve ?? details;
     return SosStatus.resolved;
   }
 }

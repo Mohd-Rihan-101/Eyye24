@@ -20,10 +20,14 @@ import 'package:eyye24_app/features/notifications/presentation/providers/notific
 import 'package:eyye24_app/features/notifications/presentation/screens/notification_center_screen.dart';
 import 'package:eyye24_app/features/notifications/presentation/widgets/notification_list_item.dart';
 import 'package:eyye24_app/features/safety_reminder/presentation/screens/safety_reminder_screen.dart';
+import 'package:eyye24_app/features/screen_time/presentation/screens/screen_time_screen.dart';
 import 'package:eyye24_app/features/special_ring/presentation/screens/special_ring_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
 
+import 'package:eyye24_app/core/storage/local_store.dart';
+
+import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
 
 /// Home uses go_router (profile header button, Safe Circle card, Safety
@@ -44,6 +48,8 @@ Widget _wrap([
     ...familyTestOverrides(remote ?? FakeFamilyRemoteDataSource()),
     demoModeProvider.overrideWithValue(demoMode),
     sosApiEnabledProvider.overrideWithValue(sosApi),
+    // In-memory local store (Screen Time awaits its saved consent).
+    localStoreProvider.overrideWithValue(FakeLocalStore()),
   ],
   child: MaterialApp.router(
     theme: AppTheme.light,
@@ -107,6 +113,10 @@ Widget _wrap([
         GoRoute(
           path: RoutePaths.safetyReminder,
           builder: (context, state) => const SafetyReminderScreen(),
+        ),
+        GoRoute(
+          path: RoutePaths.screenTime,
+          builder: (context, state) => const ScreenTimeScreen(),
         ),
         GoRoute(
           path: RoutePaths.sos,
@@ -329,6 +339,30 @@ void main() {
       expect(find.text('Quick Actions'), findsOneWidget);
     });
   }
+
+  testWidgets('Quick action "Screen Time" opens Screen Time (consent first, '
+      'no sample data on a phone) and returns to Home', (tester) async {
+    await tester.pumpWidget(_wrap());
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Screen Time'));
+    expect(find.text('Daily usage & limits'), findsOneWidget);
+    // Test platform is Android: real data only, so no DEMO badge.
+    expect(find.text('DEMO'), findsNothing);
+    await tester.tap(find.text('Screen Time'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ScreenTimeScreen), findsOneWidget);
+    expect(find.text('Monitor daily device usage.'), findsOneWidget);
+    expect(find.text('Turn on Screen Time'), findsOneWidget);
+    expect(find.text('DEMO DATA'), findsNothing);
+    expect(find.byType(BackButton), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Quick Actions'), findsOneWidget);
+  });
 
   testWidgets('Saving a Safety Reminder updates the Home card', (tester) async {
     await tester.pumpWidget(_wrap());

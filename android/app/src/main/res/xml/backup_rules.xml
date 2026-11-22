@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower (android:fullBackupContent). Only excludes the
+     offline location queue (lib/features/location/data/
+     location_queue_store.dart): unsent GPS positions must never be copied to
+     a cloud backup. Everything else keeps the default backup behaviour. -->
+<full-backup-content>
+    <exclude domain="database" path="eyye24_location_queue.db" />
+    <exclude domain="database" path="eyye24_location_queue.db-journal" />
+    <exclude domain="database" path="eyye24_location_queue.db-wal" />
+    <exclude domain="database" path="eyye24_location_queue.db-shm" />
+</full-backup-content>

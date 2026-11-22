@@ -189,6 +189,23 @@ Client demonstration build:
 flutter build apk --release --dart-define-from-file=dart_defines/client_demo.json
 ```
 
+Live SOS (development and team demos). `dart_defines/live_sos.json` turns on
+`EYYE24_SOS_API` and `EYYE24_NOTIFICATION_INBOX_API`, so `/sos` sends **real
+alerts** to the chosen Safe Circle and Notifications loads the server inbox.
+Without these flags, `/sos` shows the local demo ("Demo mode: SOS alerts are
+not connected yet"). They are compile-time flags, so any run without them
+installs a demo build again. In VS Code, pick the launch configuration
+**EYYE24 (LIVE SOS + inbox API)**.
+
+```bash
+flutter run --dart-define-from-file=dart_defines/live_sos.json
+flutter build apk --profile --dart-define-from-file=dart_defines/live_sos.json
+```
+
+The live mode is on when the Home SOS card says "Alerts your Safe Circle" and
+the SOS screen warns "This sends a REAL alert…". Only use it with a Safe
+Circle whose members have agreed to receive test alerts.
+
 Firebase Messaging is active in every configuration.
 
 ## Status
@@ -209,7 +226,7 @@ production-ready. Current state per feature:
 
 | Feature | State |
 | --- | --- |
-| SOS | Default build: a local demo — no alert is sent. With `EYYE24_SOS_API=true`, the SOS screen raises a real alert to the chosen Safe Circle and alerts can be viewed, acknowledged and resolved, against a proposed backend contract that has not been verified. A real alert notifies real family members |
+| SOS | Default build: a local demo — no alert is sent. With `EYYE24_SOS_API=true`, the SOS screen raises a real alert to the chosen Safe Circle and alerts can be viewed, acknowledged and resolved. Live-verified against `https://eyye24.com` on 2026-10-24 with consenting test accounts: trigger 201, details 200, acknowledge 200, resolve 200, and the alert reached the responder's server inbox. Push delivery was not independently verified. A real alert notifies real family members |
 | Safety check | An API client for `POST /families/{id}/safety-check` exists behind `EYYE24_SAFETY_CHECK_API`; no screen uses it yet |
 
 **UI only, demo data or placeholder (no backend yet)**

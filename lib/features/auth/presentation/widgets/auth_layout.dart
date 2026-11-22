@@ -15,17 +15,22 @@ class AuthLayout extends StatelessWidget {
     this.compact = false,
     this.showBack = false,
     this.verticalCenter = false,
+    this.dense = false,
   });
   final List<Widget> children;
 
   /// Logo-free, top-aligned, tighter layout (used by Create Profile).
   final bool compact;
 
-  /// Adds an on-screen back arrow (compact layouts only).
+  /// Adds an on-screen back arrow.
   final bool showBack;
 
   /// Vertically centers a compact layout (short screens).
   final bool verticalCenter;
+
+  /// Keeps the logo and decoration but with a smaller logo and tighter gaps, for
+  /// content that has to fit above the keyboard.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +58,8 @@ class AuthLayout extends StatelessWidget {
                 child: Opacity(opacity: 0.14, child: const BrandOrb(size: 250)),
               ),
               Positioned(
-                top: 64,
+                // Clears the back arrow, which moves with the status bar.
+                top: showBack ? MediaQuery.paddingOf(context).top + 52 : 64,
                 left: 24,
                 child: Opacity(
                   opacity: 0.5,
@@ -75,17 +81,21 @@ class AuthLayout extends StatelessWidget {
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: EdgeInsets.fromLTRB(
                           28,
-                          compact ? (showBack ? 56 : 16) : 40,
+                          compact ? (showBack ? 56 : 16) : (dense ? 12 : 40),
                           28,
-                          compact ? 16 : 40,
+                          compact || dense ? 16 : 40,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (!compact) ...[
-                              const Center(child: AuthLogo()),
-                              const SizedBox(height: 48),
+                              Center(
+                                child: dense
+                                    ? const AuthLogo(width: 148, height: 60)
+                                    : const AuthLogo(),
+                              ),
+                              SizedBox(height: dense ? 20 : 48),
                             ],
                             ...children,
                           ],
@@ -93,7 +103,7 @@ class AuthLayout extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (compact && showBack)
+                  if (showBack)
                     Positioned(
                       top: 4,
                       left: 12,

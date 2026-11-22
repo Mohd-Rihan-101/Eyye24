@@ -5,14 +5,15 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
 import '../providers/location_permission_controller.dart';
+import '../providers/location_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// First Location Setup screen: explains why EYYE24 wants location access.
 ///
-/// UI + local/mock navigation only - no real Android permission is
-/// requested and nothing is sent to a backend. Both actions record a local
-/// choice (see [LocationPermissionController]) and move on to Tracking
-/// Mode, which is a placeholder for now.
+/// Both actions record a local choice (see [LocationPermissionController])
+/// and move on to Tracking Mode. With live location on
+/// ([locationApiEnabledProvider]), "Allow" also shows the real system
+/// location prompt; nothing is shared until the user starts sharing.
 class LocationPermissionScreen extends ConsumerWidget {
   const LocationPermissionScreen({super.key});
 
@@ -75,9 +76,17 @@ class LocationPermissionScreen extends ConsumerWidget {
         const SizedBox(height: 26),
         AuthButton(
           label: 'Allow Location Access',
-          onPressed: () {
+          onPressed: () async {
             controller.grant();
-            context.push(RoutePaths.locationTrackingMode);
+            // Live location: this is the in-context moment to ask the
+            // system. Asking does not start sharing — that needs its own
+            // explicit "Start sharing" consent later.
+            if (ref.read(locationApiEnabledProvider)) {
+              await ref.read(deviceLocationServiceProvider).requestAccess();
+            }
+            if (context.mounted) {
+              context.push(RoutePaths.locationTrackingMode);
+            }
           },
         ),
         const SizedBox(height: 12),

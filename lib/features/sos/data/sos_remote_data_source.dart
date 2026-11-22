@@ -9,8 +9,8 @@ import '../domain/sos_alert.dart';
 /// "04 - SOS").
 ///
 /// PROPOSED contract. Only reachable when `EYYE24_SOS_API` is on
-/// (`sosRemoteDataSourceProvider`), and no screen calls it yet: the SOS
-/// screen is still a local demo. [trigger] alerts every other active member
+/// (`sosRemoteDataSourceProvider`), used by `SosLiveScreen` and
+/// `SosAlertScreen`. [trigger] alerts every other active member
 /// of the family, so it must never be called from a test against the real
 /// backend.
 ///

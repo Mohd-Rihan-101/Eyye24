@@ -96,7 +96,7 @@ abstract final class ApiEndpoints {
       '$families/${Uri.encodeComponent(familyId)}/safety-check';
 
   // SOS (FCM-apis.txt APIs 10, 14-16; PROPOSED contract, behind
-  // `EYYE24_SOS_API`; no screen calls them).
+  // `EYYE24_SOS_API`).
 
   /// `POST` JSON `{message?, latitude?, longitude?}`: raise an SOS alert.
   static String familySos(String familyId) =>
@@ -127,6 +127,51 @@ abstract final class ApiEndpoints {
   /// `DELETE`: remove one of the signed-in user's devices.
   static String device(String deviceId) =>
       '$devices/${Uri.encodeComponent(deviceId)}';
+
+  // Live location, Phase 1 (EYYE24_Location_Tracking_Phase1 Postman
+  // collection). The routes are deployed (they answer 401 without a token);
+  // response bodies are not documented, see LocationRemoteDataSource.
+
+  /// `GET`: the signed-in user's latest saved location (may be null).
+  static const String myLocation = '/locations/me';
+
+  /// `GET`: tracking status. `PATCH` JSON
+  /// `{tracking_enabled, sharing_enabled, history_enabled}`.
+  static const String myLocationStatus = '/locations/me/status';
+
+  /// `POST` JSON `{device_id, event_uuid, latitude, longitude, accuracy,
+  /// speed, heading, battery_level, recorded_at}`.
+  static const String locationUpdate = '/locations/update';
+
+  /// `POST` JSON `{device_id, locations: [{event_uuid, latitude, longitude,
+  /// accuracy, speed, heading, battery_level, recorded_at}, ...]}`: offline
+  /// backlog (EYYE24_Location_Tracking_Phases_2_3 Postman collection). The
+  /// response body, batch limit and per-event acknowledgement are not
+  /// documented; see LocationSyncController.
+  static const String locationBatch = '/locations/batch';
+
+  /// `GET`: global + per-family sharing. `PATCH` JSON `{sharing_enabled}`.
+  static const String locationSharing = '/locations/sharing';
+
+  /// `PUT` JSON `{sharing_enabled}`: the signed-in user's sharing with one
+  /// family.
+  static String familyLocationSharing(String familyId) =>
+      '${family(familyId)}/location-sharing';
+
+  /// `GET`: locations of the family members visible to the signed-in user.
+  static String familyLocations(String familyId) =>
+      '${family(familyId)}/locations';
+
+  /// `GET`: one member's latest location. [userId] is the member's ACCOUNT
+  /// id (`user.id`), not the membership id (`member_id`).
+  static String familyMemberLocation(String familyId, String userId) =>
+      '${family(familyId)}/members/${Uri.encodeComponent(userId)}/location';
+
+  /// `GET`: one member's tracking status (`last_recorded_at`, `is_stale`).
+  /// [userId] is the member's account id.
+  static String familyMemberTrackingStatus(String familyId, String userId) =>
+      '${family(familyId)}/members/${Uri.encodeComponent(userId)}'
+      '/tracking-status';
 
   // Notification inbox (FCM-apis.txt APIs 4-9, 13). PROPOSED contract: the
   // routes exist on the server (they answer 401 without a token) but the

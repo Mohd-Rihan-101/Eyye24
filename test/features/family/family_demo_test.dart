@@ -117,11 +117,16 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, '+ Add Member');
-    await tester.enterText(find.byType(TextFormField), '9000000001');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Ravi');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mobile number'),
+      '9000000001',
+    );
     await _tap(tester, 'Brother');
     await _tap(tester, 'Admin');
     await _tap(tester, 'Send Invite');
 
+    expect(remote.inviteCalls.single.name, 'Ravi');
     expect(remote.inviteCalls.single.mobile, '+919000000001');
     expect(find.text('Invitation sent to +919000000001.'), findsOneWidget);
     expect(find.text('Invitations'), findsNothing);

@@ -18,6 +18,7 @@ import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
 import 'notification_test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 
 /// System-notification taps end to end, as `main()` wires them: the push
 /// controller started before the first frame, the REAL router and
@@ -41,6 +42,7 @@ class _App {
   Future<void> launch(WidgetTester tester) async {
     container = ProviderContainer(
       overrides: [
+        ...activeSubscriptionOverrides,
         authRemoteDataSourceProvider.overrideWithValue(
           FakeAuthRemoteDataSource()
             ..fetchMeImpl = () async =>

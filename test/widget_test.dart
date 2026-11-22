@@ -11,12 +11,14 @@ import 'package:eyye24_app/main.dart';
 
 import 'features/auth/test_doubles.dart';
 import 'features/family/family_test_doubles.dart';
+import 'support/subscription_test_doubles.dart';
 
 Widget _app({
   required FakeAuthRemoteDataSource remote,
   FakeAuthLocalStorage? local,
 }) => ProviderScope(
   overrides: [
+    ...activeSubscriptionOverrides,
     authRemoteDataSourceProvider.overrideWithValue(remote),
     authLocalStorageProvider.overrideWithValue(local ?? FakeAuthLocalStorage()),
     // Home loads the signed-in user's families; keep that off the network.
@@ -57,13 +59,13 @@ void main() {
         isNull,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Verify OTP'), findsOneWidget);
+      expect(find.text('We just sent an SMS'), findsOneWidget);
 
       // The old hardcoded mock OTP must NOT be accepted.
       await tester.enterText(find.byType(TextFormField), '123456');
       await tester.pump();
-      await tester.ensureVisible(find.text('Verify And Continue'));
-      await tester.tap(find.text('Verify And Continue'));
+      await tester.ensureVisible(find.text('Verify'));
+      await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
       expect(find.text('Invalid or expired OTP.'), findsOneWidget);
       expect(find.text('Create Your Profile'), findsNothing);
@@ -72,11 +74,11 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '');
       await tester.enterText(find.byType(TextFormField), '654321');
       await tester.pump();
-      await tester.ensureVisible(find.text('Verify And Continue'));
-      await tester.tap(find.text('Verify And Continue'));
+      await tester.ensureVisible(find.text('Verify'));
+      await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
       expect(find.text('Create Your Profile'), findsOneWidget);
-      expect(find.text('Verify OTP'), findsNothing);
+      expect(find.text('We just sent an SMS'), findsNothing);
 
       // A real successful login resets the stack (context.go) — there is
       // no OTP/Login screen left to pop back into.
@@ -108,8 +110,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), '654321');
       await tester.pump();
-      await tester.ensureVisible(find.text('Verify And Continue'));
-      await tester.tap(find.text('Verify And Continue'));
+      await tester.ensureVisible(find.text('Verify'));
+      await tester.tap(find.text('Verify'));
       await tester.pumpAndSettle();
 
       expect(find.text('Create Your Profile'), findsNothing);
@@ -151,8 +153,10 @@ void main() {
       await tester.ensureVisible(find.text('Send OTP'));
       await tester.tap(find.text('Send OTP'));
       await tester.pumpAndSettle();
-      expect(find.text('Verify OTP'), findsOneWidget);
-      await tester.ensureVisible(find.text('Change mobile number'));
+      expect(find.text('We just sent an SMS'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Change mobile number'));
+      await tester.ensureVisible(find.text('Verify'));
+      await tester.ensureVisible(find.textContaining('Resend'));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

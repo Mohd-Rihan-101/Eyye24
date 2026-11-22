@@ -11,17 +11,35 @@ import '../../../../core/widgets/app_selectable_chip.dart';
 import '../../../../core/widgets/settings_tile.dart';
 import '../../../location/presentation/providers/location_consent_controller.dart';
 import '../../../location/presentation/providers/location_permission_controller.dart';
+import '../../../location/presentation/providers/location_providers.dart';
 import '../../../location/presentation/providers/tracking_mode_controller.dart';
+import '../../../location/presentation/screens/live_location_settings_view.dart';
 
 /// Location Sharing settings.
 ///
-/// Edits the same local choices the Location Setup flow makes
+/// With live location on ([locationApiEnabledProvider], the default) this is
+/// [LiveLocationSettingsView]: real tracking, sharing and permission state.
+/// Otherwise it edits the same local choices the Location Setup flow makes
 /// ([locationConsentProvider], [trackingModeProvider]). Real location
 /// tracking is not built yet: no OS location permission is requested and no
 /// position leaves the device, and this screen says so rather than implying
 /// that a switch starts or stops tracking.
 class LocationSettingsScreen extends ConsumerWidget {
   const LocationSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(locationApiEnabledProvider)) {
+      return const LiveLocationSettingsView();
+    }
+    return const _LocalLocationSettings();
+  }
+}
+
+/// The pre-Phase-1 local-only screen, kept for builds with
+/// `EYYE24_LOCATION_API=false`.
+class _LocalLocationSettings extends ConsumerWidget {
+  const _LocalLocationSettings();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,16 +92,13 @@ class LocationSettingsScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            switch (mode) {
-              TrackingMode.always =>
-                'Your Safe Circle can see your location at any time.',
-              TrackingMode.emergencyOnly =>
-                'Your location is shared only during an SOS alert.',
-              TrackingMode.undetermined => 'No tracking mode chosen yet.',
-            },
-            style: AppTextStyles.bodySmall,
-          ),
+          Text(switch (mode) {
+            TrackingMode.always =>
+              'Your Safe Circle can see your location at any time.',
+            TrackingMode.emergencyOnly =>
+              'Your location is shared only during an SOS alert.',
+            TrackingMode.undetermined => 'No tracking mode chosen yet.',
+          }, style: AppTextStyles.bodySmall),
           const SizedBox(height: 20),
           SettingsSection(
             title: 'Permission',

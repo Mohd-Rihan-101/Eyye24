@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -6,20 +7,37 @@ import 'package:go_router/go_router.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/subscription/data/payment_ui_preview.dart';
+import 'package:eyye24_app/features/subscription/domain/payment.dart';
+import 'package:eyye24_app/features/subscription/domain/subscription_plan.dart';
+import 'package:eyye24_app/features/subscription/presentation/models/plan_option.dart';
+import 'package:eyye24_app/features/subscription/presentation/providers/selected_plan_option_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_controller.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_state.dart';
+import 'package:eyye24_app/features/subscription/presentation/providers/subscription_status_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/choose_plan_screen.dart';
+import 'package:eyye24_app/features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/payment_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/payment_success_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/uninstall_protection_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/widgets/security_subscription_entry_card.dart';
+import 'package:eyye24_app/core/storage/local_store.dart';
+import 'package:eyye24_app/features/subscription/data/local_subscription_repository.dart';
 
+import '../../support/demo_test_doubles.dart';
 import '../auth/test_doubles.dart';
 
 late ProviderContainer container;
+late FakeLocalStore store;
+final _now = DateTime.utc(2026, 11, 16, 10);
 
 Widget _app({String initial = RoutePaths.home}) {
-  container = ProviderContainer();
+  store = FakeLocalStore();
+  container = ProviderContainer(
+    overrides: [
+      localStoreProvider.overrideWithValue(store),
+      subscriptionClockProvider.overrideWithValue(() => _now),
+    ],
+  );
   addTearDown(container.dispose);
   // Signed-in user whose own number is +919876543210.
   container
@@ -61,6 +79,10 @@ Widget _app({String initial = RoutePaths.home}) {
             path: RoutePaths.securityPaymentSuccess,
             builder: (context, state) => const PaymentSuccessScreen(),
           ),
+          GoRoute(
+            path: RoutePaths.securityDemoPaymentSuccess,
+            builder: (context, state) => const DemoPaymentSuccessScreen(),
+          ),
         ],
       ),
     ),
@@ -85,6 +107,13 @@ ElevatedButton _button(WidgetTester tester, String label) =>
       ),
     );
 
+bool _planSelected(WidgetTester tester, String id) =>
+    tester
+        .widget<Semantics>(find.byKey(ValueKey('plan-$id')))
+        .properties
+        .selected ==
+    true;
+
 Future<void> _openUninstallProtection(WidgetTester tester) async {
   await tester.pumpWidget(_app());
   await _tap(tester, find.text('Security & Subscription'));
@@ -101,13 +130,33 @@ Future<void> _enterGuardians(
   await tester.pump();
 }
 
-Future<void> _reachPayment(WidgetTester tester) async {
+Future<void> _reachPayment(WidgetTester tester, {String plan = 'Trial'}) async {
   await _openUninstallProtection(tester);
   await _enterGuardians(tester, '9123456780', '9000000001');
   await _tap(tester, find.text('Save & Continue'));
-  await _tap(tester, find.text('₹499 / Year'));
+  await _tap(tester, find.text(plan));
   await _tap(tester, find.text('Continue'));
-  expect(find.text('Payment Method'), findsOneWidget);
+  // On Payment: the demo pay button (the method list is hidden in demo).
+  expect(find.textContaining('(Demo)'), findsOneWidget);
+}
+
+/// Payment Success is no longer reachable from the display-only website
+/// plans (Pay Now stays disabled for them), so its tests drive the
+/// unchanged legacy flow directly: the controller's preview payment, then
+/// go() to Success exactly as the Payment screen does.
+Future<void> _reachPaymentSuccessPreview(WidgetTester tester) async {
+  await tester.pumpWidget(_app());
+  await tester.pumpAndSettle();
+  final controller = container.read(subscriptionFlowProvider.notifier)
+    ..selectCycle(BillingCycle.yearly)
+    ..selectPaymentMethod(PaymentMethod.upi);
+  final outcome = controller.payNow();
+  await tester.pump(paymentUiPreviewDelay);
+  expect(await outcome, PayNowOutcome.uiPreview);
+  GoRouter.of(
+    tester.element(find.text('HOME STUB')),
+  ).go(RoutePaths.securityPaymentSuccess);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -172,136 +221,303 @@ void main() {
       expect(flow.secondGuardian?.e164, '+919000000001');
     });
 
-    testWidgets('Back from Choose Plan keeps the entered numbers', (
+    testWidgets('closing Choose Plan (×) returns here with the numbers kept', (
       tester,
     ) async {
       await _openUninstallProtection(tester);
       await _enterGuardians(tester, '9123456780', '9000000001');
       await _tap(tester, find.text('Save & Continue'));
-      await _tap(tester, find.byTooltip('Back'));
+      expect(find.byTooltip('Back'), findsNothing, reason: '× replaces Back');
+      await _tap(tester, find.byTooltip('Close subscription plans'));
       expect(find.text('Protect Your Account'), findsOneWidget);
       expect(find.text('9123456780'), findsOneWidget);
       expect(find.text('9000000001'), findsOneWidget);
     });
   });
 
-  group('Choose Plan', () {
-    testWidgets('exact Individual prices, Save 15%, features; Continue '
-        'disabled until a cycle is chosen', (tester) async {
-      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
-      await tester.pumpAndSettle();
-      expect(find.text('Choose Your Plan'), findsOneWidget);
-      expect(find.text('Individual Plan'), findsOneWidget);
-      expect(find.text('₹49 / Month'), findsOneWidget);
-      expect(find.text('₹499 / Year'), findsOneWidget);
-      expect(find.text('Save 15%'), findsOneWidget);
-      for (final feature in const [
-        'Real-time location tracking',
-        'Emergency alerts',
-        'Family management',
-        'Priority support',
-      ]) {
-        expect(find.text(feature), findsOneWidget);
-      }
-      expect(_button(tester, 'Continue').onPressed, isNull);
-
-      await _tap(tester, find.text('₹49 / Month'));
-      expect(_button(tester, 'Continue').onPressed, isNotNull);
-      expect(container.read(subscriptionFlowProvider).amount, 49);
-
-      await _tap(tester, find.text('₹499 / Year'));
-      expect(container.read(subscriptionFlowProvider).amount, 499);
-    });
-
-    testWidgets('Family shows no invented price and cannot continue', (
+  group('Close (×) on Choose Plan', () {
+    testWidgets('is visible top-right with an accessible label', (
       tester,
     ) async {
       await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
       await tester.pumpAndSettle();
-      await _tap(tester, find.text('₹49 / Month'));
-      await _tap(tester, find.text('Family'));
+      final close = find.byTooltip('Close subscription plans');
+      expect(close, findsOneWidget);
+      // What TalkBack announces for the button, and that it is tappable.
+      final semantics = tester
+          .getSemantics(find.byKey(const ValueKey('close-plans')))
+          .getSemanticsData();
+      expect(semantics.tooltip, 'Close subscription plans');
+      expect(semantics.hasAction(SemanticsAction.tap), isTrue);
+      final screen = tester.getSize(find.byType(ChoosePlanScreen));
+      final button = tester.getRect(close);
+      expect(button.center.dx, greaterThan(screen.width / 2), reason: 'right');
+      expect(button.width, greaterThanOrEqualTo(48), reason: 'tap target');
+      // Above the title, not on it.
+      expect(
+        button.bottom,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Choose Your Plan')).dy),
+      );
+    });
 
-      expect(find.textContaining('hasn’t been announced'), findsOneWidget);
-      expect(find.textContaining('₹'), findsNothing);
+    testWidgets('as the launch prompt (root): × goes Home, saves nothing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Trial')); // selecting is not buying
+      await _tap(tester, find.byTooltip('Close subscription plans'));
+      expect(find.text('HOME STUB'), findsOneWidget);
+      expect(store.values, isEmpty);
+      expect(container.read(subscriptionStatusProvider).value, isNull);
+    });
+
+    testWidgets('as the launch prompt (root): system Back also goes Home', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('HOME STUB'), findsOneWidget);
+      expect(store.values, isEmpty);
+    });
+  });
+
+  group('Choose Plan', () {
+    testWidgets('shows exactly the two website plans with their details', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose Your Plan'), findsOneWidget);
+      expect(
+        find.text('Select the safety plan that suits you and your family.'),
+        findsOneWidget,
+      );
+
+      final trial = find.byKey(const ValueKey('plan-trial'));
+      final family = find.byKey(const ValueKey('plan-family_2'));
+      expect(trial, findsOneWidget);
+      expect(family, findsOneWidget);
+
+      void expectIn(Finder card, String text) => expect(
+        find.descendant(
+          of: card,
+          matching: find.text(text, findRichText: true),
+        ),
+        findsOneWidget,
+        reason: text,
+      );
+
+      expectIn(trial, 'Trial');
+      expectIn(trial, '₹1 / 15 Days');
+      expectIn(trial, '15 Days');
+      expectIn(trial, '1 User');
+      expectIn(
+        trial,
+        'Single users and small families looking for essential family '
+        'safety features.',
+      );
+      for (final feature in trialPlanOption.features) {
+        expectIn(trial, feature);
+      }
+      expect(trialPlanOption.features, const [
+        'Real-Time Location Tracking',
+        'SOS Emergency Alerts',
+        'Lost Phone Tracking',
+        'Safety Reminders',
+        'WhatsApp & Calling Access',
+        'Secure Account Protection',
+      ]);
+
+      expectIn(family, 'Family Plan – 2 Member');
+      expectIn(family, '₹199 / 30 Days');
+      expectIn(family, '30 Days');
+      expectIn(family, '2 Users');
+      expectIn(
+        family,
+        'Families who want centralized safety monitoring and emergency '
+        'communication for multiple members.',
+      );
+      for (final feature in familyTwoMemberPlanOption.features) {
+        expectIn(family, feature);
+      }
+      expect(familyTwoMemberPlanOption.features, const [
+        '2 Members',
+        'Family Group Management',
+        'Live Tracking Access',
+        'Emergency SOS Alerts',
+        'Special Emergency Ring',
+        'Device Protection Features',
+        'Priority Family Notifications',
+      ]);
+    });
+
+    testWidgets('no old plans, billing toggle or discount badge', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      for (final text in const [
+        'Individual',
+        'Individual Plan',
+        'Family',
+        'Monthly',
+        'Yearly',
+        'Billing Cycle',
+        'Save 15%',
+        '₹49 / Month',
+        '₹499 / Year',
+      ]) {
+        expect(find.text(text), findsNothing, reason: text);
+      }
+      expect(find.textContaining('hasn’t been announced'), findsNothing);
+    });
+
+    testWidgets('Continue is disabled until a plan is selected; selection '
+        'is single and does not touch the payment flow', (tester) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
       expect(_button(tester, 'Continue').onPressed, isNull);
+      expect(_planSelected(tester, 'trial'), isFalse);
+      expect(_planSelected(tester, 'family_2'), isFalse);
 
-      await _tap(tester, find.text('Individual'));
+      await _tap(tester, find.text('Trial'));
       expect(_button(tester, 'Continue').onPressed, isNotNull);
+      expect(_planSelected(tester, 'trial'), isTrue);
+      expect(_planSelected(tester, 'family_2'), isFalse);
+      expect(container.read(selectedPlanOptionProvider), trialPlanOption);
+
+      await _tap(tester, find.text('Family Plan – 2 Member'));
+      expect(_planSelected(tester, 'trial'), isFalse);
+      expect(_planSelected(tester, 'family_2'), isTrue);
+      expect(
+        container.read(selectedPlanOptionProvider),
+        familyTwoMemberPlanOption,
+      );
+
+      // UI-only: the payment flow state is untouched.
+      final flow = container.read(subscriptionFlowProvider);
+      expect(flow.cycle, isNull);
+      expect(flow.amount, isNull);
+      expect(flow.paymentRequest, isNull);
     });
   });
 
   group('Payment', () {
-    testWidgets('shows the selected plan, cycle and amount', (tester) async {
+    testWidgets('summary shows the selected Trial plan', (tester) async {
       await _reachPayment(tester);
-      expect(find.text('Individual Plan'), findsOneWidget);
-      expect(find.text('Yearly'), findsOneWidget);
-      expect(find.text('₹499 / Year'), findsOneWidget);
-      for (final method in const ['UPI', 'Card', 'Net Banking', 'Wallet']) {
-        expect(find.text(method), findsOneWidget);
+      expect(find.text('Trial'), findsOneWidget);
+      expect(find.text('15 Days'), findsOneWidget);
+      expect(find.text('1 User'), findsOneWidget);
+      expect(find.text('₹1'), findsOneWidget);
+      expect(find.text('Billing Cycle'), findsNothing);
+    });
+
+    testWidgets('summary shows the selected Family plan', (tester) async {
+      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
+      expect(find.text('Family Plan – 2 Member'), findsOneWidget);
+      expect(find.text('30 Days'), findsOneWidget);
+      expect(find.text('2 Users'), findsOneWidget);
+      expect(find.text('₹199'), findsOneWidget);
+    });
+
+    testWidgets('demo mode: labelled button and notice; no payment methods '
+        'and no Razorpay line', (tester) async {
+      await _reachPayment(tester);
+      expect(find.text('Pay ₹1 (Demo)'), findsOneWidget);
+      expect(find.textContaining('No real money'), findsOneWidget);
+      for (final text in const [
+        'Payment Method',
+        'UPI',
+        'Card',
+        'Net Banking',
+        'Wallet',
+        'Payments will be processed securely by Razorpay',
+      ]) {
+        expect(find.text(text), findsNothing, reason: text);
       }
-      expect(find.textContaining('Development preview'), findsOneWidget);
     });
 
-    testWidgets('Pay Now without a method -> error, no loading', (
-      tester,
-    ) async {
-      await _reachPayment(tester);
-      await _tap(tester, find.text('Pay Now'));
-      expect(find.text('Select a payment method'), findsOneWidget);
-      expect(find.text('Payment Successful'), findsNothing);
-      expect(container.read(subscriptionFlowProvider).isProcessing, isFalse);
-    });
-
-    testWidgets('only one method can be selected', (tester) async {
-      await _reachPayment(tester);
-      await _tap(tester, find.text('UPI'));
-      await _tap(tester, find.text('Wallet'));
-      final selected = tester
-          .widgetList<Semantics>(find.byType(Semantics))
-          .where((s) => s.properties.selected == true)
-          .map((s) => s.properties.label)
-          .toList();
-      expect(selected, ['Wallet']);
-    });
-
-    testWidgets('Pay Now -> loading -> Payment Success (UI preview) -> Home', (
-      tester,
-    ) async {
-      await _reachPayment(tester);
-      await _tap(tester, find.text('UPI'));
-      await tester.ensureVisible(find.text('Pay Now'));
-      await tester.tap(find.text('Pay Now'));
-      await tester.pump();
-
-      // Loading: spinner shown, button disabled, not navigated yet.
-      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
+    testWidgets('demo confirmation shows plan and amount; Cancel saves '
+        'nothing and stays on Payment', (tester) async {
+      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
+      await _tap(tester, find.text('Pay ₹199 (Demo)'));
+      final dialog = find.byType(AlertDialog);
       expect(
-        tester
-            .widget<ElevatedButton>(find.byType(ElevatedButton).last)
-            .onPressed,
-        isNull,
+        find.descendant(of: dialog, matching: find.text('Demo Payment')),
+        findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.text('No real money will be deducted.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.text('Family Plan – 2 Member'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('₹199')),
+        findsOneWidget,
+      );
+
+      await _tap(tester, find.text('Cancel'));
+      expect(dialog, findsNothing);
+      expect(find.text('Pay ₹199 (Demo)'), findsOneWidget);
+      expect(store.values, isEmpty);
+      expect(container.read(subscriptionStatusProvider).value, isNull);
+    });
+
+    testWidgets('confirming the demo payment saves the plan and opens the '
+        'labelled Demo Payment Success; Back goes Home', (tester) async {
+      await _reachPayment(tester);
+      await _tap(tester, find.text('Pay ₹1 (Demo)'));
+      await _tap(tester, find.text('Confirm Demo Payment'));
+
+      expect(find.text('Demo Payment Successful'), findsOneWidget);
+      expect(find.text('DEMO'), findsOneWidget);
       expect(find.text('Payment Successful'), findsNothing);
+      final subscription = container.read(subscriptionStatusProvider).value!;
+      expect(subscription.planName, 'Trial');
+      expect(subscription.expiresAt, _now.add(const Duration(days: 15)));
+      expect(store.values.keys, [
+        LocalSubscriptionRepository.keyFor(testAuthUserComplete.id),
+      ]);
 
-      await tester.pump(paymentUiPreviewDelay);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.text('HOME STUB'), findsOneWidget);
+    });
 
+    testWidgets('Back from Payment keeps the selected plan', (tester) async {
+      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
+      await _tap(tester, find.byTooltip('Back'));
+      expect(find.text('Choose Your Plan'), findsOneWidget);
+      expect(_planSelected(tester, 'family_2'), isTrue);
+    });
+  });
+
+  group('Payment Success (legacy UI preview, unchanged screen)', () {
+    testWidgets('marked as preview, no transaction ID; Go to Home resets', (
+      tester,
+    ) async {
+      await _reachPaymentSuccessPreview(tester);
       expect(find.text('Payment Successful'), findsOneWidget);
       expect(find.text('Welcome to EYYE24!'), findsOneWidget);
       expect(find.text('UI PREVIEW'), findsOneWidget);
       expect(find.textContaining('No payment was processed'), findsOneWidget);
-      expect(find.text('Individual Plan'), findsOneWidget);
-      expect(find.text('Yearly'), findsOneWidget);
-      expect(find.text('₹499'), findsOneWidget);
       expect(
         find.text(
           'Transaction ID will appear after successful Razorpay payment.',
         ),
         findsOneWidget,
-      );
-      expect(
-        container.read(subscriptionFlowProvider).completion,
-        CheckoutCompletion.uiPreview,
       );
 
       await _tap(tester, find.text('Manage Subscription'));
@@ -318,22 +534,16 @@ void main() {
         CheckoutCompletion.none,
       );
     });
-  });
 
-  testWidgets('system Back on Payment Success returns Home, not Payment', (
-    tester,
-  ) async {
-    await _reachPayment(tester);
-    await _tap(tester, find.text('Card'));
-    await _tap(tester, find.text('Pay Now'));
-    await tester.pump(paymentUiPreviewDelay);
-    await tester.pumpAndSettle();
-    expect(find.text('Payment Successful'), findsOneWidget);
+    testWidgets('system Back returns Home, not Payment', (tester) async {
+      await _reachPaymentSuccessPreview(tester);
+      expect(find.text('Payment Successful'), findsOneWidget);
 
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('HOME STUB'), findsOneWidget);
-    expect(find.text('Payment Method'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('HOME STUB'), findsOneWidget);
+      expect(find.text('Payment Method'), findsNothing);
+    });
   });
 
   group('small screen with keyboard does not overflow', () {
@@ -342,6 +552,7 @@ void main() {
       RoutePaths.securityPlans,
       RoutePaths.securityPayment,
       RoutePaths.securityPaymentSuccess,
+      RoutePaths.securityDemoPaymentSuccess,
     ]) {
       testWidgets(route, (tester) async {
         tester.view.physicalSize = const Size(320, 480);
@@ -353,5 +564,36 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('plan cards do not overflow', () {
+    for (final (name, size, ratio) in const [
+      ('small phone 320x568, both selected states', Size(320, 568), 1.0),
+      ('large phone 1080x2400', Size(1080, 2400), 2.625),
+      ('tablet 1600x2560', Size(1600, 2560), 2.0),
+    ]) {
+      testWidgets(name, (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = ratio;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text('Trial'));
+        await _tap(tester, find.text('Family Plan – 2 Member'));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('large text scale (1.6x) on a small phone', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Trial'));
+      expect(tester.takeException(), isNull);
+    });
   });
 }

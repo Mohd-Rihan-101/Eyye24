@@ -40,11 +40,13 @@ abstract class FamilyRemoteDataSource {
   /// `GET /families/{familyId}/members` — the members of that family.
   Future<List<FamilyMember>> fetchMembers(String familyId);
 
-  /// `POST /families/{familyId}/invitations`. [mobile] must already be
-  /// E.164. Never retried automatically: a repeat could create a second
-  /// invitation and send a second SMS.
+  /// `POST /families/{familyId}/invitations`
+  /// `{name, mobile, relationship, permission}`. [name] must already be
+  /// trimmed and [mobile] already E.164. Never retried automatically: a
+  /// repeat could create a second invitation and send a second SMS.
   Future<SentInvitation> inviteMember({
     required String familyId,
+    required String name,
     required String mobile,
     required FamilyRelationship relationship,
     required PermissionLevel permission,
@@ -225,6 +227,7 @@ class FamilyRemoteDataSourceImpl implements FamilyRemoteDataSource {
   @override
   Future<SentInvitation> inviteMember({
     required String familyId,
+    required String name,
     required String mobile,
     required FamilyRelationship relationship,
     required PermissionLevel permission,
@@ -232,6 +235,7 @@ class FamilyRemoteDataSourceImpl implements FamilyRemoteDataSource {
     final response = await _client.post<dynamic>(
       ApiEndpoints.familyInvitations(familyId),
       data: {
+        'name': name,
         'mobile': mobile,
         'relationship': relationship.apiValue,
         'permission': permission.apiValue,

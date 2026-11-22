@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (android:dataExtractionRules). Excludes only the offline
+     location queue from cloud backup and from device-to-device transfer:
+     unsent GPS positions stay on this phone until the server acknowledges
+     them, then are deleted. Everything else keeps the default behaviour. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="eyye24_location_queue.db" />
+        <exclude domain="database" path="eyye24_location_queue.db-journal" />
+        <exclude domain="database" path="eyye24_location_queue.db-wal" />
+        <exclude domain="database" path="eyye24_location_queue.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="eyye24_location_queue.db" />
+        <exclude domain="database" path="eyye24_location_queue.db-journal" />
+        <exclude domain="database" path="eyye24_location_queue.db-wal" />
+        <exclude domain="database" path="eyye24_location_queue.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

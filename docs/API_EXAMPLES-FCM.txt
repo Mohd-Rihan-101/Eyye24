@@ -1,0 +1,56 @@
+EYYE24 FCM API QUICK TEST EXAMPLES
+BASE: {{base_url}} = https://domain.com/api/v1
+HEADERS: Accept: application/json; Authorization: Bearer {{access_token}}
+
+GET /notifications?per_page=20&page=1&unread_only=0
+200 {"success":true,"data":[{"id":101,"type":"sos","title":"Emergency SOS","body":"A family member needs assistance.","read_at":null}],"meta":{"current_page":1,"per_page":20,"total":1,"last_page":1}}
+
+GET /notifications/unread-count
+200 {"success":true,"data":{"unread_count":1}}
+
+PATCH /notifications/101/read
+200 {"success":true,"message":"Notification marked as read.","data":{"id":101,"read_at":"2026-10-18T10:00:00Z"}}
+
+POST /notifications/read-all   BODY {}
+200 {"success":true,"message":"All notifications marked as read.","data":{"updated_count":1}}
+
+GET /notifications/preferences
+200 {"success":true,"data":{"family_invitation":true,"join_request":true,"safety_reminder":true,"subscription_reminder":true}}
+
+PATCH /notifications/preferences
+BODY {"preferences":{"family_invitation":true,"join_request":true,"safety_reminder":false,"subscription_reminder":true}}
+200 {"success":true,"message":"Notification preferences updated.","data":{"family_invitation":true,"join_request":true,"safety_reminder":false,"subscription_reminder":true}}
+
+POST /notifications/101/acknowledge BODY {}
+200 {"success":true,"message":"Notification acknowledged.","data":{"notification_id":101,"acknowledged":true}}
+
+POST /families/12/sos
+BODY {"message":"Need help immediately","latitude":28.4595,"longitude":77.0266}
+201 {"success":true,"message":"SOS alert created.","data":{"sos_id":501,"family_id":12,"triggered_by":10,"status":"active","triggered_at":"2026-10-18T10:20:00Z"}}
+
+GET /families/12/sos/501
+200 {"success":true,"data":{"sos_id":501,"family_id":12,"triggered_by":10,"status":"active","message":"Need help immediately","latitude":28.4595,"longitude":77.0266}}
+
+POST /families/12/sos/501/acknowledge BODY {}
+200 {"success":true,"message":"SOS acknowledged.","data":{"sos_id":501,"user_id":11,"acknowledged":true}}
+
+POST /families/12/sos/501/resolve
+BODY {"resolution_note":"Family member confirmed safe"}
+200 {"success":true,"message":"SOS resolved.","data":{"sos_id":501,"status":"resolved"}}
+
+POST /families/12/ring
+BODY {"target_device_id":15,"reason":"find_phone"}
+202 {"success":true,"message":"Ring request queued.","data":{"ring_request_id":601,"family_id":12,"target_device_id":15,"status":"pending","expires_at":"2026-10-18T10:22:00Z"}}
+
+GET /families/12/ring/601
+200 {"success":true,"data":{"ring_request_id":601,"status":"pending","target_device_id":15}}
+
+POST /device-ring-requests/601/acknowledge
+BODY {"device_id":15,"status":"started"}
+200 {"success":true,"message":"Ring status updated.","data":{"ring_request_id":601,"status":"acknowledged"}}
+
+POST /families/12/safety-check
+BODY {"status":"safe"}
+201 {"success":true,"message":"Safety check-in recorded.","data":{"checkin_id":701,"family_id":12,"user_id":10,"status":"safe","checked_in_at":"2026-10-18T10:30:00Z"}}
+
+These are illustrative response examples. The actual IDs/timestamps depend on your database.

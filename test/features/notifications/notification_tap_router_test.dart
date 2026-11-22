@@ -13,6 +13,7 @@ import 'package:eyye24_app/main.dart';
 
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 
 /// The real app + real router, with only the network/storage faked — so
 /// these cover the tap's interaction with Splash and the auth redirect.
@@ -22,6 +23,7 @@ ProviderContainer _container({
 }) {
   final container = ProviderContainer(
     overrides: [
+      ...activeSubscriptionOverrides,
       authRemoteDataSourceProvider.overrideWithValue(remote),
       authLocalStorageProvider.overrideWithValue(local),
       familyRemoteDataSourceProvider.overrideWithValue(
@@ -126,8 +128,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), '654321');
     await tester.pump();
-    await tester.ensureVisible(find.text('Verify And Continue'));
-    await tester.tap(find.text('Verify And Continue'));
+    await tester.ensureVisible(find.text('Verify'));
+    await tester.tap(find.text('Verify'));
     await tester.pumpAndSettle();
 
     expect(_location(container), RoutePaths.home);

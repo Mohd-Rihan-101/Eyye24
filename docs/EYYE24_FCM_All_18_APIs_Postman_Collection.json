@@ -1,0 +1,706 @@
+{
+  "info": {
+    "name": "EYYE24 - FCM Backend APIs (18 Requests)",
+    "_postman_id": "b0eb27f2-616b-4454-b05e-8283fb92a619",
+    "description": "Matches the Laravel FCM backend ZIP routes: 15 new APIs plus 3 previously working device APIs. All require Laravel Sanctum Bearer token. Change variables before testing. Firebase credentials and queue worker needed for push delivery.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://eyye24.com/api/v1"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "installation_id",
+      "value": "eyye24-android-test-001"
+    },
+    {
+      "key": "fcm_token",
+      "value": ""
+    },
+    {
+      "key": "family_id",
+      "value": "12"
+    },
+    {
+      "key": "device_id",
+      "value": "1"
+    },
+    {
+      "key": "notification_id",
+      "value": "101"
+    },
+    {
+      "key": "sos_id",
+      "value": "501"
+    },
+    {
+      "key": "ring_request_id",
+      "value": "601"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Existing Device APIs",
+      "item": [
+        {
+          "name": "Register / Update Device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/devices/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "devices",
+                "register"
+              ]
+            },
+            "description": "Requires real FCM token for push delivery. A dummy token tests DB registration only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{installation_id}}\",\n  \"device_name\": \"Android Test Device\",\n  \"platform\": \"android\",\n  \"fcm_token\": \"{{fcm_token}}\",\n  \"app_version\": \"1.0.0\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const result = pm.response.json();",
+                  "  if (result.data && result.data.id != null) pm.collectionVariables.set(\"device_id\", String(result.data.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List My Devices",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "devices"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Deactivate Device",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/devices/{{device_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "devices",
+                "{{device_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Notification Inbox",
+      "item": [
+        {
+          "name": "List Notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications?per_page=20&page=1&unread_only=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications?per_page=20&page=1&unread_only=0"
+              ]
+            },
+            "description": "Replace notification_id with an ID from response."
+          },
+          "response": []
+        },
+        {
+          "name": "Unread Count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/unread-count",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Mark Notification Read",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/{{notification_id}}/read",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "{{notification_id}}",
+                "read"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Mark All Read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/read-all",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Acknowledge Actionable Notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/{{notification_id}}/acknowledge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "{{notification_id}}",
+                "acknowledge"
+              ]
+            },
+            "description": "Only for actionable notifications, such as SOS.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Preferences",
+      "item": [
+        {
+          "name": "Get Notification Preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "preferences"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Update Notification Preferences",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "preferences"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferences\": {\n    \"family_invitation\": true,\n    \"join_request\": true,\n    \"safety_reminder\": false,\n    \"subscription_reminder\": true\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - SOS",
+      "item": [
+        {
+          "name": "Trigger SOS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/sos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "sos"
+              ]
+            },
+            "description": "Location is example data; use actual device location only with permission.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Need help immediately\",\n  \"latitude\": 28.4595,\n  \"longitude\": 77.0266\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const result = pm.response.json();",
+                  "  if (result.data && result.data.sos_id != null) pm.collectionVariables.set(\"sos_id\", String(result.data.sos_id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get SOS Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/sos/{{sos_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "sos",
+                "{{sos_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Acknowledge SOS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/sos/{{sos_id}}/acknowledge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "sos",
+                "{{sos_id}}",
+                "acknowledge"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Resolve SOS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/sos/{{sos_id}}/resolve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "sos",
+                "{{sos_id}}",
+                "resolve"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution_note\": \"Family member confirmed safe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 - Special Ring",
+      "item": [
+        {
+          "name": "Request Special Ring",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/ring",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "ring"
+              ]
+            },
+            "description": "Replace target_device_id=15 with the real user_devices.id of an authorized family member.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target_device_id\": 15,\n  \"reason\": \"find_phone\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const result = pm.response.json();",
+                  "  if (result.data && result.data.ring_request_id != null) pm.collectionVariables.set(\"ring_request_id\", String(result.data.ring_request_id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Ring Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/ring/{{ring_request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "ring",
+                "{{ring_request_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Acknowledge Ring From Target Device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/device-ring-requests/{{ring_request_id}}/acknowledge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "device-ring-requests",
+                "{{ring_request_id}}",
+                "acknowledge"
+              ]
+            },
+            "description": "Replace device_id=15 with the target user_devices.id. The backend must verify the target device.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": 15,\n  \"status\": \"started\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 - Safety Check",
+      "item": [
+        {
+          "name": "Submit Safety Check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/families/{{family_id}}/safety-check",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "families",
+                "{{family_id}}",
+                "safety-check"
+              ]
+            },
+            "description": "Allowed statuses: safe, need_help.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"safe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

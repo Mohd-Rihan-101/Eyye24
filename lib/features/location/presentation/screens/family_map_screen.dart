@@ -19,6 +19,8 @@ import '../../../../core/widgets/settings_tile.dart';
 import '../../../family/presentation/providers/demo_family_controller.dart';
 import '../../../family_contact/presentation/providers/family_contacts_provider.dart';
 import '../providers/location_consent_controller.dart';
+import '../providers/location_providers.dart';
+import 'live_family_map_view.dart';
 
 /// A person shown on the demo map.
 class _MapPerson {
@@ -55,7 +57,10 @@ const _batteries = [82, 64, 47, 91, 35];
 
 /// Map tab.
 ///
-/// The project has no map package and no location API, so in demo mode this
+/// With live location on ([locationApiEnabledProvider], the default) this is
+/// [LiveFamilyMapView]: real Google Maps with the backend's family
+/// locations. The rest of this class is the fallback for builds with
+/// `EYYE24_LOCATION_API=false`: in demo mode this
 /// is a SIMULATED map: a drawn schematic (not real map tiles) with invented
 /// positions for "You" and the Safe Circle's demo members — or labelled
 /// sample people when there are none. "Simulate movement" nudges the pins on
@@ -136,6 +141,9 @@ class _FamilyMapScreenState extends ConsumerState<FamilyMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(locationApiEnabledProvider)) {
+      return const LiveFamilyMapView();
+    }
     if (!ref.watch(demoModeProvider)) {
       return const AppScaffold(
         title: 'Map',

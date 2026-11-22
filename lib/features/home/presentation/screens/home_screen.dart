@@ -14,6 +14,8 @@ import '../../../family/presentation/providers/family_controller.dart';
 import '../../../location/presentation/providers/location_consent_controller.dart';
 import '../../../notifications/presentation/providers/notification_center_controller.dart';
 import '../../../safety_reminder/presentation/providers/safety_reminder_controller.dart';
+import '../../../screen_time/presentation/providers/screen_time_providers.dart';
+import '../../../screen_time/presentation/widgets/screen_time_entry_card.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
 import '../../../subscription/presentation/widgets/security_subscription_entry_card.dart';
 import '../widgets/home_header.dart';
@@ -193,6 +195,11 @@ class HomeScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 12),
+              ScreenTimeEntryCard(
+                isDemo: ref.watch(screenTimeUsesSampleDataProvider),
+                onTap: () => context.push(RoutePaths.screenTime),
               ),
               const SizedBox(height: 32),
 

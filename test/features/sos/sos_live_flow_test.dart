@@ -119,12 +119,28 @@ void main() {
       expect(find.text('What is the emergency?'), findsOneWidget);
       expect(find.textContaining('does not send an alert'), findsOneWidget);
       expect(find.textContaining('REAL alert'), findsNothing);
+      // Tests run as a debug build: the notice says why it is the demo.
+      expect(
+        find.textContaining('compiled without EYYE24_SOS_API=true'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('flag on: the real flow, clearly labelled', (tester) async {
       await _open(tester);
       expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
       expect(find.text('What is the emergency?'), findsNothing);
+      expect(find.textContaining('Demo mode'), findsNothing);
+      expect(find.textContaining('EYYE24_SOS_API'), findsNothing);
+    });
+
+    testWidgets('flag on: stays on the real flow after rebuilds, never '
+        'dropping back to the demo', (tester) async {
+      await _open(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
+      expect(find.textContaining('Demo mode'), findsNothing);
     });
   });
 
@@ -158,6 +174,36 @@ void main() {
 
       expect(sos.triggers, isEmpty);
       expect(find.text('Review your alert'), findsOneWidget);
+    });
+
+    testWidgets('a double tap on Send starts one countdown, so Cancel still '
+        'sends nothing', (tester) async {
+      await _open(tester);
+      await _tap(tester, 'Review Alert');
+      // Both taps land before the screen rebuilds.
+      await tester.tap(find.text('Send SOS Alert'));
+      await tester.tap(find.text('Send SOS Alert'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _tap(tester, 'Cancel');
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(sos.triggers, isEmpty);
+      expect(find.text('Review your alert'), findsOneWidget);
+    });
+
+    testWidgets('a double tap on Send still sends exactly one alert',
+        (tester) async {
+      await _open(tester);
+      await _tap(tester, 'Review Alert');
+      await tester.tap(find.text('Send SOS Alert'));
+      await tester.tap(find.text('Send SOS Alert'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(sos.triggers, hasLength(1));
+      expect(find.text('SOS alert sent'), findsOneWidget);
     });
 
     testWidgets('with several Safe Circles one must be chosen; no empty '
@@ -237,6 +283,7 @@ void main() {
   group('alert screen (fake API)', () {
     testWidgets('raised by me: no Acknowledge; Resolve sends the note and '
         'shows resolved', (tester) async {
+      sos.detailsAfterResolve = sosTestAlert(status: SosStatus.resolved);
       await _openAlert(tester);
 
       expect(find.text('You'), findsOneWidget);
@@ -280,6 +327,87 @@ void main() {
       expect(sos.acknowledgeCalls, ['501']);
       expect(find.text('You acknowledged this alert.'), findsOneWidget);
       expect(find.text('Acknowledge'), findsNothing);
+    });
+
+    testWidgets('acknowledging refreshes the alert from the server and does '
+        'not mark it resolved', (tester) async {
+      sos.details = sosTestAlert(triggeredBy: '7');
+      await _openAlert(tester);
+
+      await _tap(tester, 'Acknowledge');
+      await tester.pumpAndSettle();
+
+      expect(sos.detailCalls, ['501', '501']);
+      expect(sos.alertFamilyIds, ['10', '10', '10']);
+      expect(find.text('This SOS is active.'), findsOneWidget);
+      expect(find.text('You acknowledged this alert.'), findsOneWidget);
+    });
+
+    testWidgets('a double tap on Acknowledge sends one request',
+        (tester) async {
+      sos.details = sosTestAlert(triggeredBy: '7');
+      await _openAlert(tester);
+
+      await tester.tap(find.text('Acknowledge'));
+      await tester.tap(find.text('Acknowledge'));
+      await tester.pumpAndSettle();
+
+      expect(sos.acknowledgeCalls, ['501']);
+    });
+
+    testWidgets('resolving refreshes the alert and shows the server\'s '
+        'resolved time', (tester) async {
+      sos.detailsAfterResolve = sosTestAlert(
+        status: SosStatus.resolved,
+        resolvedAt: DateTime.utc(2026, 10, 20, 10),
+      );
+      await _openAlert(tester);
+      expect(find.text('RESOLVED'), findsNothing);
+
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(sos.detailCalls, ['501', '501']);
+      expect(sos.alertFamilyIds, ['10', '10', '10']);
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('RESOLVED'), findsOneWidget);
+    });
+
+    testWidgets('a failed refresh after resolving keeps the confirmed '
+        'resolved state', (tester) async {
+      await _openAlert(tester);
+      sos.detailsError = const NetworkException('No connection.');
+
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(sos.resolveCalls, hasLength(1));
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('No connection.'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('resolving an alert another member already resolved (409) '
+        'shows the reason and reloads it', (tester) async {
+      sos.resolveError = const ServerException(
+        'SOS is already resolved.',
+        statusCode: 409,
+      );
+      await _openAlert(tester);
+      sos.details = sosTestAlert(status: SosStatus.resolved);
+
+      await _tap(tester, "I'm Safe — Resolve");
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SOS is already resolved.'), findsOneWidget);
+      expect(sos.detailCalls, hasLength(2));
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
     });
 
     testWidgets('the owner may resolve another member\'s alert', (tester) async {

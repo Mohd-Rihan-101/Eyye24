@@ -5,12 +5,15 @@ import 'package:go_router/go_router.dart';
 
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
+import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/auth/domain/auth_user.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_providers.dart';
 import 'package:eyye24_app/features/auth/presentation/screens/splash_screen.dart';
 
+import '../../support/demo_test_doubles.dart';
 import 'test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 
 Widget _wrap({
   required FakeAuthRemoteDataSource remote,
@@ -40,8 +43,12 @@ Widget _wrap({
   );
   return ProviderScope(
     overrides: [
+      // A subscribed account lands on Home (no optional plan prompt).
+      ...activeSubscriptionOverrides,
       authRemoteDataSourceProvider.overrideWithValue(remote),
       authLocalStorageProvider.overrideWithValue(local),
+      // Splash loads the account's subscription before leaving.
+      localStoreProvider.overrideWithValue(FakeLocalStore()),
     ],
     child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
   );

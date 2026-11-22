@@ -212,7 +212,11 @@ class SosAlertController extends Notifier<SosAlertState> {
       );
       // 409: the alert is no longer active — show its current state.
       if (e is ServerException && e.statusCode == 409) await load();
+      return;
     }
+    // Acknowledging does not resolve the alert; show what the server now
+    // reports for it.
+    await _reload(session);
   }
 
   Future<void> resolve({String? note}) async {
@@ -239,6 +243,28 @@ class SosAlertController extends Notifier<SosAlertState> {
           fallback: 'Could not resolve this SOS alert.',
         ),
       );
+      // 409: already resolved (e.g. by another member) — show its state.
+      if (e is ServerException && e.statusCode == 409) await load();
+      return;
+    }
+    // The resolve response has no `resolved_at`; fetch it.
+    await _reload(session);
+  }
+
+  /// Refreshes the alert after a confirmed action. A failed refresh keeps
+  /// what the action confirmed instead of replacing it with an error.
+  Future<void> _reload(Object session) async {
+    final remote = ref.read(sosRemoteDataSourceProvider);
+    if (remote == null || _isStale(session)) return;
+    try {
+      final alert = await remote.fetchDetails(
+        familyId: key.familyId,
+        sosId: key.sosId,
+      );
+      if (_isStale(session)) return;
+      state = state.copyWith(alert: alert);
+    } catch (_) {
+      // Keep the confirmed state; pull to refresh retries.
     }
   }
 }

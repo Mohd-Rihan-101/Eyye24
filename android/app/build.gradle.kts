@@ -26,6 +26,21 @@ val requiredSigningProperties =
 fun signingProperty(name: String): String? =
     keystoreProperties.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
 
+// Google Maps API key for the family map: MAPS_API_KEY from
+// android/local.properties (git-ignored) or the MAPS_API_KEY environment
+// variable (CI). Never committed. Empty when unset — the app then shows a
+// "map not configured" notice rather than creating a map.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) {
+        FileInputStream(file).use { load(it) }
+    }
+}
+val mapsApiKey: String =
+    localProperties.getProperty("MAPS_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv("MAPS_API_KEY")?.trim()
+        ?: ""
+
 android {
     namespace = "com.eyye24.app"
     compileSdk = flutter.compileSdkVersion
@@ -47,6 +62,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["mapsApiKey"] = mapsApiKey
     }
 
     signingConfigs {

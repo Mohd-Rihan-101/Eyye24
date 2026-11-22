@@ -35,6 +35,7 @@ ProviderContainer _container() {
 Future<InviteResult> _send(
   ProviderContainer container, {
   String? familyId = '12',
+  String name = 'Rayyan',
   String mobile = '98765 43211',
   FamilyRelationship? relationship = FamilyRelationship.brother,
   PermissionLevel? permission = PermissionLevel.view,
@@ -42,6 +43,7 @@ Future<InviteResult> _send(
     .read(familyInviteProvider.notifier)
     .send(
       familyId: familyId,
+      name: name,
       mobile: mobile,
       relationship: relationship,
       permission: permission,
@@ -72,6 +74,7 @@ void main() {
       expect(remote.inviteCalls, [
         (
           familyId: '12',
+          name: 'Rayyan',
           mobile: '+919876543211',
           relationship: FamilyRelationship.brother,
           permission: PermissionLevel.emergencyOnly,
@@ -82,11 +85,35 @@ void main() {
       expect(state.error, isNull);
     });
 
+    test('the name is trimmed before it is sent', () async {
+      final container = _container();
+
+      final result = await _send(container, name: '  Rayyan Khan \n');
+
+      expect(result.outcome, InviteOutcome.sent);
+      expect(remote.inviteCalls.single.name, 'Rayyan Khan');
+    });
+
+    test('an empty or whitespace-only name sends nothing', () async {
+      for (final name in ['', '   ', '\t\n']) {
+        final container = _container();
+
+        final result = await _send(container, name: name);
+
+        expect(result.outcome, InviteOutcome.invalid, reason: '"$name"');
+        expect(container.read(familyInviteProvider).fieldErrors, {
+          'name': "Enter the member's name",
+        });
+      }
+      expect(remote.inviteCalls, isEmpty);
+    });
+
     test('invalid input sends nothing and names each field', () async {
       final container = _container();
 
       final result = await _send(
         container,
+        name: ' ',
         mobile: '12345',
         relationship: null,
         permission: null,
@@ -95,6 +122,7 @@ void main() {
       expect(result.outcome, InviteOutcome.invalid);
       expect(remote.inviteCalls, isEmpty);
       expect(container.read(familyInviteProvider).fieldErrors, {
+        'name': "Enter the member's name",
         'mobile': 'Enter a valid mobile number',
         'relationship': 'Select a relationship',
         'permission': 'Select a permission level',
@@ -186,6 +214,38 @@ void main() {
         'mobile': 'The mobile must be a valid E.164 number.',
       });
       expect(state.error, isNull);
+    });
+
+    test('a 422 name error is kept on the name field and is not a '
+        'success', () async {
+      remote.inviteImpl = (_) async => throw const ValidationException(
+        'The name field is required.',
+        fieldErrors: {
+          'name': ['The name field is required.'],
+        },
+      );
+      final container = _container();
+
+      final result = await _send(container);
+
+      expect(result.outcome, InviteOutcome.failed);
+      expect(result.sent, isNull);
+      final state = container.read(familyInviteProvider);
+      expect(state.fieldErrors, {'name': 'The name field is required.'});
+      expect(state.error, isNull);
+      expect(state.isSending, isFalse);
+      expect(remote.inviteCalls, hasLength(1));
+    });
+
+    test("the backend's success message is returned", () async {
+      remote.inviteImpl = (_) async =>
+          const SentInvitation(message: 'Family invitation sent successfully.');
+      final container = _container();
+
+      final result = await _send(container);
+
+      expect(result.outcome, InviteOutcome.sent);
+      expect(result.sent?.message, 'Family invitation sent successfully.');
     });
 
     test('a timeout or 5xx warns that the invitation may exist', () async {

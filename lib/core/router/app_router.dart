@@ -39,6 +39,7 @@ import '../../features/notifications/presentation/screens/notification_center_sc
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/safety_reminder/presentation/screens/safety_reminder_screen.dart';
+import '../../features/screen_time/presentation/screens/screen_time_screen.dart';
 import '../../features/settings/domain/legal_document.dart';
 import '../../features/settings/presentation/screens/about_screen.dart';
 import '../../features/settings/presentation/screens/feedback_screen.dart';
@@ -52,6 +53,7 @@ import '../../features/sos/presentation/screens/sos_alert_screen.dart';
 import '../../features/sos/presentation/screens/sos_live_screen.dart';
 import '../../features/special_ring/presentation/screens/special_ring_screen.dart';
 import '../../features/subscription/presentation/screens/choose_plan_screen.dart';
+import '../../features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/payment_screen.dart';
 import '../../features/subscription/presentation/screens/payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/uninstall_protection_screen.dart';
@@ -86,6 +88,12 @@ final _authRedirectNotifierProvider = Provider<_AuthRedirectNotifier>((ref) {
 /// Splash/OTP/Logout each navigate explicitly on their own success paths;
 /// this only guards against an unauthenticated session reaching a
 /// non-`/auth/*` route (e.g. a stale back-stack entry after logout).
+///
+/// Subscriptions are deliberately NOT a route guard: buying a plan is
+/// optional. Splash/OTP/Profile Setup land on Choose Plan once per launch
+/// when there is no active plan (`PlanPromptController.landingRoute`), and
+/// the user can close it to use Home — no route, deep link or emergency
+/// feature is ever held behind the plans.
 ///
 /// The 4 main tabs (Home / Safe Circle / Map / Profile) are wrapped in a
 /// [StatefulShellRoute] so each tab keeps its own navigation stack/state
@@ -236,6 +244,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PaymentSuccessScreen(),
       ),
       GoRoute(
+        path: RoutePaths.securityDemoPaymentSuccess,
+        builder: (context, state) => const DemoPaymentSuccessScreen(),
+      ),
+      GoRoute(
         path: RoutePaths.specialRing,
         builder: (context, state) => const SpecialRingScreen(),
       ),
@@ -256,6 +268,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.safetyReminder,
         builder: (context, state) => const SafetyReminderScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.screenTime,
+        builder: (context, state) => const ScreenTimeScreen(),
       ),
       GoRoute(
         path: RoutePaths.notifications,
@@ -355,4 +371,3 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-

@@ -82,10 +82,30 @@ abstract final class AppConfig {
   /// Whether the SOS endpoints (`/families/{id}/sos...`, FCM-apis.txt APIs
   /// 10, 14-16) may be called. OFF unless built with
   /// `--dart-define=EYYE24_SOS_API=true`: a real SOS alerts real family
-  /// members, the contract is proposed, and no screen uses the API yet (the
-  /// SOS screen is still a local demo). Read it through
-  /// `sosApiEnabledProvider`.
+  /// members and the contract is proposed. Off, `/sos` is the local demo.
+  /// Read it through `sosApiEnabledProvider`.
   static const bool sosApiEnabled = bool.fromEnvironment('EYYE24_SOS_API');
+
+  /// Whether the Lost Phone screen lists the signed-in user's registered
+  /// devices from `GET /devices`. OFF unless built with
+  /// `--dart-define=EYYE24_DEVICE_LIST_API=true`: the response schema comes
+  /// from one Postman response and the app's own call has not been verified
+  /// against the real backend. With it off, Lost Phone keeps its sample
+  /// preview. Read it through `deviceListApiEnabledProvider`.
+  static const bool deviceListApiEnabled = bool.fromEnvironment(
+    'EYYE24_DEVICE_LIST_API',
+  );
+
+  /// Whether live location (Phase 1: tracking status, GPS upload, sharing
+  /// preferences and the family map — EYYE24_Location_Tracking_Phase1
+  /// Postman collection) is used. ON by default: the routes are deployed.
+  /// Build with `--dart-define=EYYE24_LOCATION_API=false` as a kill switch;
+  /// the Map tab and Location settings then fall back to the demo /
+  /// placeholder. Read it through `locationApiEnabledProvider`.
+  static const bool locationApiEnabled = bool.fromEnvironment(
+    'EYYE24_LOCATION_API',
+    defaultValue: true,
+  );
 
   static bool get isProduction => environment == 'production';
 

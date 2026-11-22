@@ -35,6 +35,7 @@ import 'package:eyye24_app/features/sos/presentation/providers/sos_demo_controll
 import '../../support/demo_test_doubles.dart';
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../location/location_test_doubles.dart';
 
 late FakeLocalStore store;
 late FakeAuthRemoteDataSource authRemote;
@@ -85,6 +86,7 @@ Widget _app({String initial = RoutePaths.settings, bool demoMode = true}) {
         RoutePaths.securityUninstallProtection,
         () => _stub('GUARDIANS STUB'),
       ),
+      route(RoutePaths.securityPlans, () => _stub('PLANS STUB')),
     ],
   );
   return ProviderScope(
@@ -96,6 +98,9 @@ Widget _app({String initial = RoutePaths.settings, bool demoMode = true}) {
       profileRemoteDataSourceProvider.overrideWithValue(profileRemote),
       localStoreProvider.overrideWithValue(store),
       demoModeProvider.overrideWithValue(demoMode),
+      // These tests cover the local (pre-Phase-1) Location sharing screen;
+      // the live one is in test/features/location/.
+      locationApiOff,
     ],
     child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
   );
@@ -146,7 +151,8 @@ void main() {
 
     for (final (row, destination) in const [
       ('Edit profile', 'Save Changes'),
-      ('Subscription', 'GUARDIANS STUB'),
+      // Choose Plan shows the current plan (no forced purchase flow).
+      ('Subscription', 'PLANS STUB'),
       ('Notifications', 'NOTIFICATIONS STUB'),
       ('Help & support', 'Frequently asked questions'),
     ]) {

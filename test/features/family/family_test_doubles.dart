@@ -18,6 +18,7 @@ import '../auth/test_doubles.dart';
 /// One recorded `POST /families/{id}/invitations`.
 typedef InviteCall = ({
   String familyId,
+  String name,
   String mobile,
   FamilyRelationship relationship,
   PermissionLevel permission,
@@ -79,12 +80,14 @@ class FakeFamilyRemoteDataSource implements FamilyRemoteDataSource {
   @override
   Future<SentInvitation> inviteMember({
     required String familyId,
+    required String name,
     required String mobile,
     required FamilyRelationship relationship,
     required PermissionLevel permission,
   }) async {
     final call = (
       familyId: familyId,
+      name: name,
       mobile: mobile,
       relationship: relationship,
       permission: permission,

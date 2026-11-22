@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/route_paths.dart';
 import '../../../profile/domain/profile_update.dart';
+import '../../../subscription/presentation/providers/plan_prompt_controller.dart';
 import '../providers/profile_setup_controller.dart';
 import '../widgets/auth_layout.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -24,8 +25,12 @@ class ProfileSetupScreen extends ConsumerWidget {
     if (!context.mounted) return;
     switch (outcome) {
       case ProfileSubmitOutcome.success:
+        // Home with an active plan, otherwise the optional plan prompt.
         // go(), not push(): Profile Setup must not stay on the back stack.
-        context.go(RoutePaths.home);
+        final route = await ref
+            .read(planPromptProvider.notifier)
+            .landingRoute();
+        if (context.mounted) context.go(route);
       case ProfileSubmitOutcome.sessionExpired:
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()

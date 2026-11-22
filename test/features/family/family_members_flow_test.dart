@@ -51,11 +51,19 @@ Widget _app({String initial = RoutePaths.familySetupMembers}) => ProviderScope(
   ),
 );
 
+final _nameField = find.byType(TextFormField).at(0);
+final _mobileField = find.byType(TextFormField).at(1);
+
 Future<void> _fillAndSubmit(WidgetTester tester) async {
-  await tester.enterText(find.byType(TextFormField), '9876543299');
+  await tester.enterText(_nameField, ' Asha ');
+  await tester.enterText(_mobileField, '9876543299');
+  await tester.ensureVisible(find.text('Select Relationship'));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Select Relationship'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Father').last);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Admin'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Admin'));
   await tester.pump();
@@ -99,6 +107,7 @@ void main() {
     await tester.tap(find.text('+ Add Member'));
     await tester.pumpAndSettle();
     expect(find.text('Add Family Member'), findsOneWidget);
+    expect(find.text('Name'), findsOneWidget);
     expect(find.text('Mobile Number'), findsOneWidget);
     expect(find.text('Relationship'), findsOneWidget);
     expect(find.text('Permission Level'), findsOneWidget);
@@ -116,6 +125,7 @@ void main() {
     await tester.ensureVisible(find.text('Send Invite'));
     await tester.tap(find.text('Send Invite'));
     await tester.pump();
+    expect(find.text("Enter the member's name"), findsOneWidget);
     expect(find.text('Enter a mobile number'), findsOneWidget);
     expect(find.text('Select a relationship'), findsOneWidget);
     expect(find.text('Select a permission level'), findsOneWidget);
@@ -125,7 +135,7 @@ void main() {
   testWidgets('Short mobile number is rejected', (tester) async {
     await tester.pumpWidget(_app(initial: RoutePaths.familySetupAddMember));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), '123');
+    await tester.enterText(_mobileField, '123');
     await tester.pump();
     expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
   });
@@ -143,6 +153,7 @@ void main() {
     expect(remote.inviteCalls, [
       (
         familyId: '12',
+        name: 'Asha',
         mobile: '+919876543299',
         relationship: FamilyRelationship.father,
         permission: PermissionLevel.admin,

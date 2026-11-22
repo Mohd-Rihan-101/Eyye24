@@ -4,6 +4,7 @@ import '../../../../core/config/app_config.dart';
 import '../../../../core/network/retry_policy.dart';
 import '../../../../core/storage/local_store.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
+import '../../data/device_list_remote_data_source.dart';
 import '../../data/device_registration_store.dart';
 import '../../data/device_token_remote_data_source.dart';
 import '../../data/installation_id_store.dart';
@@ -40,6 +41,22 @@ final deviceTokenRemoteDataSourceProvider =
       ),
     );
 
+/// Whether Lost Phone lists the user's devices from `GET /devices`
+/// ([AppConfig.deviceListApiEnabled], off by default). Overridable in
+/// tests.
+final deviceListApiEnabledProvider = Provider<bool>(
+  (ref) => AppConfig.deviceListApiEnabled,
+);
+
+/// `GET /devices` over the shared authenticated client. Null while
+/// [deviceListApiEnabledProvider] is false. Independent of
+/// [deviceTokenRemoteDataSourceProvider], which registration uses.
+final deviceListRemoteDataSourceProvider =
+    Provider<DeviceListRemoteDataSource?>((ref) {
+      if (!ref.watch(deviceListApiEnabledProvider)) return null;
+      return DeviceListRemoteDataSourceImpl(ref.watch(authApiClientProvider));
+    });
+
 /// Which backend device record belongs to this installation, per user.
 final deviceRegistrationStoreProvider = Provider<DeviceRegistrationStore>(
   (ref) => DeviceRegistrationStore(ref.watch(localStoreProvider)),
@@ -55,6 +72,12 @@ final pushRetryPolicyProvider = Provider<RetryPolicy>(
 /// in tests.
 final notificationInboxApiEnabledProvider = Provider<bool>(
   (ref) => AppConfig.notificationInboxApiEnabled,
+);
+
+/// The time source for throttling inbox refreshes (e.g. on app resume).
+/// Overridable in tests.
+final notificationClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
 );
 
 /// The one HTTP implementation of the notification endpoints, on the shared

@@ -1,0 +1,353 @@
+EYYE24 - FCM NEXT BACKEND APIs
+Laravel + Sanctum | Request and Response Testing Guide
+=======================================================
+
+STATUS
+------
+ALREADY WORKING (confirmed by developer):
+1. POST   /api/v1/devices/register
+2. GET    /api/v1/devices
+3. DELETE /api/v1/devices/{device_id}
+
+NEXT APIs BELOW ARE A PROPOSED IMPLEMENTATION CONTRACT, NOT YET CONFIRMED
+IMPLEMENTED OR TESTED. Request/response JSON is illustrative and should
+be matched by your Laravel controllers before Postman testing.
+
+Base URL variable: {{base_url}} = https://your-domain.com/api/v1
+Required for every endpoint:
+  Accept: application/json
+  Authorization: Bearer {{access_token}}
+JSON requests also require Content-Type: application/json.
+All dates are UTC ISO 8601. IDs are examples, not actual database records.
+
+RECOMMENDED NEW TABLES
+----------------------
+user_notifications: id, user_id, type, title, body, data(JSON),
+                    read_at, created_at, updated_at
+notification_preferences: id, user_id, type, enabled, timestamps
+notification_deliveries: id, notification_id, user_device_id,
+                         status, fcm_message_id, error_code,
+                         attempted_at, delivered_at(nullable)
+sos_alerts: id, family_group_id, triggered_by, status, latitude,
+            longitude, message, triggered_at, resolved_at
+sos_acknowledgements: id, sos_alert_id, user_id, acknowledged_at
+device_ring_requests: id, family_group_id, target_device_id,
+                      requested_by, status, expires_at, created_at
+safety_checkins: id, family_group_id, user_id, status,
+                 checked_in_at, created_at
+
+NOTIFICATION APIs
+=================
+
+4. LIST NOTIFICATIONS
+---------------------
+GET {{base_url}}/notifications?per_page=20&page=1&unread_only=0
+Body: none
+200:
+{
+  "success": true,
+  "data": [
+    {
+      "id": 101,
+      "type": "family_invitation",
+      "title": "Family Invitation",
+      "body": "You have been invited to a Safe Circle.",
+      "data": {"family_id": 12, "invitation_id": 45},
+      "read_at": null,
+      "created_at": "2026-10-18T10:00:00Z"
+    }
+  ],
+  "meta": {"current_page": 1, "per_page": 20, "total": 1, "last_page": 1}
+}
+Rules: return only authenticated user's notifications; cap per_page to 100.
+
+5. UNREAD NOTIFICATION COUNT
+----------------------------
+GET {{base_url}}/notifications/unread-count
+Body: none
+200:
+{"success": true, "data": {"unread_count": 3}}
+
+6. MARK NOTIFICATION AS READ
+----------------------------
+PATCH {{base_url}}/notifications/101/read
+Body: none
+200:
+{
+  "success": true,
+  "message": "Notification marked as read.",
+  "data": {"id": 101, "read_at": "2026-10-18T10:10:00Z"}
+}
+404 if notification does not belong to logged-in user.
+Repeated call can return 200 without changing read_at.
+
+7. MARK ALL NOTIFICATIONS AS READ
+--------------------------------
+POST {{base_url}}/notifications/read-all
+Body: {}
+200:
+{"success": true, "message": "All notifications marked as read.", "data": {"updated_count": 3}}
+
+8. UPDATE NOTIFICATION PREFERENCES
+---------------------------------
+PATCH {{base_url}}/notifications/preferences
+Body:
+{
+  "preferences": {
+    "family_invitation": true,
+    "join_request": true,
+    "safety_reminder": false,
+    "subscription_reminder": true
+  }
+}
+200:
+{
+  "success": true,
+  "message": "Notification preferences updated.",
+  "data": {
+    "family_invitation": true,
+    "join_request": true,
+    "safety_reminder": false,
+    "subscription_reminder": true
+  }
+}
+Rules: validate allowed preference keys and boolean values; do not permit
+users to suppress mandatory security/emergency server events.
+
+9. ACKNOWLEDGE AN ACTIONABLE NOTIFICATION
+-----------------------------------------
+POST {{base_url}}/notifications/101/acknowledge
+Body: {}
+200:
+{
+  "success": true,
+  "message": "Notification acknowledged.",
+  "data": {"notification_id": 101, "acknowledged": true}
+}
+Rules: only supported actionable notification types (e.g. SOS);
+validate logged-in user is authorized for the underlying event.
+409 if already acknowledged (or return idempotent 200 by design).
+
+FAMILY SAFETY APIs
+==================
+
+10. TRIGGER SOS
+---------------
+POST {{base_url}}/families/12/sos
+Body:
+{
+  "message": "Need help immediately",
+  "latitude": 28.4595,
+  "longitude": 77.0266
+}
+201:
+{
+  "success": true,
+  "message": "SOS alert created.",
+  "data": {
+    "sos_id": 501,
+    "family_id": 12,
+    "triggered_by": 10,
+    "status": "active",
+    "triggered_at": "2026-10-18T10:20:00Z"
+  }
+}
+Rules: active family member only; validate coordinates (-90..90,
+-180..180), nullable if location unavailable; persist SOS before
+queueing alerts; target authorized recipients only; apply abuse
+controls without blocking legitimate emergency requests.
+Push delivery is best-effort, not proof of emergency receipt.
+
+11. REQUEST SPECIAL RING
+------------------------
+POST {{base_url}}/families/12/ring
+Body:
+{
+  "target_device_id": 15,
+  "reason": "find_phone"
+}
+202:
+{
+  "success": true,
+  "message": "Ring request queued.",
+  "data": {
+    "ring_request_id": 601,
+    "family_id": 12,
+    "target_device_id": 15,
+    "status": "pending",
+    "expires_at": "2026-10-18T10:22:00Z"
+  }
+}
+Rules: requester must be authorized to ring target device, target
+must belong to active family member, request expires, audit actions,
+rate limit. FCM cannot guarantee sound when device is offline,
+silenced, permission denied, or restricted by Android OS.
+
+12. SUBMIT SAFETY CHECK-IN
+--------------------------
+POST {{base_url}}/families/12/safety-check
+Body:
+{
+  "status": "safe"
+}
+201:
+{
+  "success": true,
+  "message": "Safety check-in recorded.",
+  "data": {
+    "checkin_id": 701,
+    "family_id": 12,
+    "user_id": 10,
+    "status": "safe",
+    "checked_in_at": "2026-10-18T10:30:00Z"
+  }
+}
+Rules: active family member only. Status enum and reminders schedule
+must be finalized before coding (example uses 'safe').
+
+OPTIONAL BUT RECOMMENDED COMPLEMENTARY APIs
+==========================================
+
+13. GET MY NOTIFICATION PREFERENCES
+-----------------------------------
+GET {{base_url}}/notifications/preferences
+200:
+{
+  "success": true,
+  "data": {
+    "family_invitation": true,
+    "join_request": true,
+    "safety_reminder": true,
+    "subscription_reminder": true
+  }
+}
+
+14. SOS DETAILS
+---------------
+GET {{base_url}}/families/12/sos/501
+200:
+{
+  "success": true,
+  "data": {
+    "sos_id": 501,
+    "family_id": 12,
+    "triggered_by": 10,
+    "status": "active",
+    "message": "Need help immediately",
+    "latitude": 28.4595,
+    "longitude": 77.0266
+  }
+}
+Rules: authorized family member only; restrict sensitive location.
+
+15. ACKNOWLEDGE SOS
+-------------------
+POST {{base_url}}/families/12/sos/501/acknowledge
+Body: {}
+200:
+{
+  "success": true,
+  "message": "SOS acknowledged.",
+  "data": {"sos_id": 501, "user_id": 11, "acknowledged": true}
+}
+Rules: only authorized recipients; idempotent acknowledgement.
+
+16. RESOLVE SOS
+---------------
+POST {{base_url}}/families/12/sos/501/resolve
+Body: {"resolution_note": "Family member confirmed safe"}
+200:
+{
+  "success": true,
+  "message": "SOS resolved.",
+  "data": {"sos_id": 501, "status": "resolved"}
+}
+Rules: explicitly define resolver permission (e.g. initiator or owner/admin).
+
+17. RING REQUEST STATUS
+-----------------------
+GET {{base_url}}/families/12/ring/601
+200:
+{
+  "success": true,
+  "data": {
+    "ring_request_id": 601,
+    "status": "pending",
+    "target_device_id": 15
+  }
+}
+Rules: status pending/acknowledged/failed/expired; receipt must be
+reported by device, not inferred from FCM accepted response.
+
+18. DEVICE RING ACKNOWLEDGEMENT
+-------------------------------
+POST {{base_url}}/device-ring-requests/601/acknowledge
+Body: {"status": "started"}
+200:
+{
+  "success": true,
+  "message": "Ring status updated.",
+  "data": {"ring_request_id": 601, "status": "acknowledged"}
+}
+Rules: verify registered target device and user, not just user token;
+define acceptable status transitions.
+
+EXISTING FAMILY API EVENT -> FCM EVENT
+=====================================
+POST /families/{id}/invitations             -> family_invitation
+POST /family-invitations/{id}/accept        -> invitation_accepted
+POST /family-invitations/{id}/reject        -> invitation_rejected
+POST /families/join                        -> family_join_request
+POST /families/{id}/join-requests/{m}/approve -> join_approved
+POST /families/{id}/join-requests/{m}/reject  -> join_rejected
+PATCH /families/{id}/members/{m}            -> permission_updated
+DELETE /families/{id}/members/{m}           -> member_removed
+POST /families/{id}/transfer-ownership      -> ownership_transferred
+
+Send events after DB transaction commit. Invitation to a mobile number
+without a registered device must still use the existing SMS flow.
+
+SUGGESTED LARAVEL ROUTES (INSIDE /api/v1 + auth:sanctum)
+=======================================================
+Route::get('/notifications', [NotificationController::class, 'index']);
+Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+Route::get('/notifications/preferences', [NotificationPreferenceController::class, 'show']);
+Route::patch('/notifications/preferences', [NotificationPreferenceController::class, 'update']);
+Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
+Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead']);
+Route::post('/notifications/{notification}/acknowledge', [NotificationController::class, 'acknowledge']);
+Route::post('/families/{family}/sos', [SosController::class, 'store']);
+Route::get('/families/{family}/sos/{sos}', [SosController::class, 'show']);
+Route::post('/families/{family}/sos/{sos}/acknowledge', [SosController::class, 'acknowledge']);
+Route::post('/families/{family}/sos/{sos}/resolve', [SosController::class, 'resolve']);
+Route::post('/families/{family}/ring', [DeviceRingController::class, 'store']);
+Route::get('/families/{family}/ring/{ringRequest}', [DeviceRingController::class, 'show']);
+Route::post('/device-ring-requests/{ringRequest}/acknowledge', [DeviceRingController::class, 'acknowledge']);
+Route::post('/families/{family}/safety-check', [SafetyCheckController::class, 'store']);
+
+IMPORTANT: These route/controller names are a proposed design, not code
+that exists in your project yet. Implement migrations, policies, models,
+controllers, jobs, and resources before expecting these endpoints to work.
+
+COMMON RESPONSE ERRORS
+======================
+401 - Missing/invalid Sanctum Bearer token
+403 - Authenticated user lacks family permission
+404 - Record not found or not visible to this user
+409 - Conflicting/duplicate state transition
+422 - Invalid request fields
+429 - Rate limit reached
+500 - Unexpected server error (do not expose stack traces)
+
+IMPLEMENTATION ORDER
+====================
+A. Laravel FcmService (OAuth2 HTTP v1) + SendFcmNotification job
+B. user_notifications and notification_deliveries migrations
+C. APIs 4-8 (notification inbox/preferences)
+D. Existing Family API event dispatches
+E. SOS models and APIs 10, 14-16
+F. Special Ring models and APIs 11, 17-18
+G. Safety check API 12 and scheduled reminders
+H. Admin panel controls, templates, delivery logs and auditing
+
+END OF GUIDE
