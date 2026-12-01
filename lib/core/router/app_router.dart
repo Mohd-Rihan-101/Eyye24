@@ -53,6 +53,7 @@ import '../../features/sos/presentation/screens/sos_alert_screen.dart';
 import '../../features/sos/presentation/screens/sos_live_screen.dart';
 import '../../features/special_ring/presentation/screens/special_ring_screen.dart';
 import '../../features/subscription/presentation/screens/choose_plan_screen.dart';
+import '../../features/subscription/presentation/screens/confirmed_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/payment_screen.dart';
 import '../../features/subscription/presentation/screens/payment_success_screen.dart';
@@ -246,6 +247,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.securityDemoPaymentSuccess,
         builder: (context, state) => const DemoPaymentSuccessScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.securityPaymentConfirmed,
+        builder: (context, state) => const ConfirmedPaymentSuccessScreen(),
       ),
       GoRoute(
         path: RoutePaths.specialRing,

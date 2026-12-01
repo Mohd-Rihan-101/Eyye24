@@ -1,18 +1,21 @@
 import 'dart:math';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../domain/payment.dart';
 import '../domain/plan_checkout.dart';
 import '../domain/user_subscription.dart';
-import 'local_subscription_repository.dart';
+
+// The gateway provider moved to payment_providers.dart; re-exported so
+// existing imports keep working.
+export 'payment_providers.dart' show planPaymentGatewayProvider;
 
 /// DEVELOPMENT/TESTING ONLY — a payment that is simulated on this device.
 ///
 /// It opens nothing (no Razorpay, UPI or banking app), calls no API and
 /// charges nothing: it just returns a `DEMO-…` transaction ID. The UI
-/// confirms with the user first because [isDemo] is true. Replace it with
-/// the Razorpay gateway in [planPaymentGatewayProvider].
+/// confirms with the user first because [isDemo] is true.
+///
+/// Isolated from Razorpay: `planPaymentGatewayProvider` only returns it
+/// when Razorpay test mode is OFF. A Razorpay build never falls back to it.
 class LocalDemoPaymentGateway implements PlanPaymentGateway {
   LocalDemoPaymentGateway(this._clock, {Random? random})
     : _random = random ?? Random();
@@ -37,8 +40,3 @@ class LocalDemoPaymentGateway implements PlanPaymentGateway {
     return PaymentConfirmed(transactionId: 'DEMO-$stamp-$suffix');
   }
 }
-
-/// The payment gateway for plan purchases: the local demo for now.
-final planPaymentGatewayProvider = Provider<PlanPaymentGateway>(
-  (ref) => LocalDemoPaymentGateway(ref.read(subscriptionClockProvider)),
-);

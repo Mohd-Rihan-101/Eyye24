@@ -111,11 +111,19 @@ class SubscriptionFlowController extends Notifier<SubscriptionFlowState> {
         );
         return PayNowOutcome.confirmed;
       case PaymentFailed(:final message):
+      // Not confirmed by the backend: never a success here.
+      case PaymentPending(:final message):
         state = state.copyWith(isProcessing: false, paymentError: message);
         return PayNowOutcome.failed;
       case PaymentCancelled():
         state = state.copyWith(isProcessing: false);
         return PayNowOutcome.cancelled;
+      case PaymentUnauthorized():
+        state = state.copyWith(
+          isProcessing: false,
+          paymentError: 'Your session has ended. Please log in again.',
+        );
+        return PayNowOutcome.failed;
     }
   }
 

@@ -72,6 +72,11 @@ abstract final class RoutePaths {
   static const String securityDemoPaymentSuccess =
       '/security/demo-payment-success';
 
+  /// After a Razorpay (TEST MODE) payment the BACKEND verified and whose
+  /// subscription it reports active. Never reached from a client callback
+  /// alone.
+  static const String securityPaymentConfirmed = '/security/payment-confirmed';
+
   /// Home Quick Actions and Safety Reminder (UI/local state only — no
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
   static const String specialRing = '/special-ring';

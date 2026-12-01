@@ -1,16 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/subscription/data/payment_ui_preview.dart';
 import 'package:eyye24_app/features/subscription/domain/payment.dart';
 import 'package:eyye24_app/features/subscription/domain/subscription_plan.dart';
-import 'package:eyye24_app/features/subscription/presentation/models/plan_option.dart';
+import 'package:eyye24_app/features/subscription/domain/plan_option.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/selected_plan_option_provider.dart';
+import 'package:eyye24_app/features/subscription/presentation/providers/subscription_plans_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_controller.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_state.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_status_provider.dart';
@@ -24,18 +29,21 @@ import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/features/subscription/data/local_subscription_repository.dart';
 
 import '../../support/demo_test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 import '../auth/test_doubles.dart';
 
 late ProviderContainer container;
 late FakeLocalStore store;
 final _now = DateTime.utc(2026, 11, 16, 10);
 
-Widget _app({String initial = RoutePaths.home}) {
+Widget _app({String initial = RoutePaths.home, Override? plans}) {
   store = FakeLocalStore();
   container = ProviderContainer(
     overrides: [
       localStoreProvider.overrideWithValue(store),
       subscriptionClockProvider.overrideWithValue(() => _now),
+      // GET /plans in its verified shape (no HTTP in tests).
+      plans ?? plansOverride(),
     ],
   );
   addTearDown(container.dispose);
@@ -296,8 +304,8 @@ void main() {
         findsOneWidget,
       );
 
-      final trial = find.byKey(const ValueKey('plan-trial'));
-      final family = find.byKey(const ValueKey('plan-family_2'));
+      final trial = find.byKey(const ValueKey('plan-1'));
+      final family = find.byKey(const ValueKey('plan-2'));
       expect(trial, findsOneWidget);
       expect(family, findsOneWidget);
 
@@ -313,16 +321,20 @@ void main() {
       expectIn(trial, 'Trial');
       expectIn(trial, '₹1 / 15 Days');
       expectIn(trial, '15 Days');
-      expectIn(trial, '1 User');
+      // Current design: no user-count chip on a single-user plan.
+      expect(
+        find.descendant(of: trial, matching: find.text('1 User')),
+        findsNothing,
+      );
       expectIn(
         trial,
         'Single users and small families looking for essential family '
         'safety features.',
       );
-      for (final feature in trialPlanOption.features) {
+      for (final feature in apiTrialPlan.features) {
         expectIn(trial, feature);
       }
-      expect(trialPlanOption.features, const [
+      expect(apiTrialPlan.features, const [
         'Real-Time Location Tracking',
         'SOS Emergency Alerts',
         'Lost Phone Tracking',
@@ -331,19 +343,20 @@ void main() {
         'Secure Account Protection',
       ]);
 
-      expectIn(family, 'Family Plan – 2 Member');
+      expectIn(family, 'Family Plan – 2+ Members');
       expectIn(family, '₹199 / 30 Days');
       expectIn(family, '30 Days');
-      expectIn(family, '2 Users');
+      // Current design: the members chip for a 2-user plan reads "2+ Member".
+      expectIn(family, '2+ Member');
       expectIn(
         family,
         'Families who want centralized safety monitoring and emergency '
         'communication for multiple members.',
       );
-      for (final feature in familyTwoMemberPlanOption.features) {
+      for (final feature in apiFamilyPlan.features) {
         expectIn(family, feature);
       }
-      expect(familyTwoMemberPlanOption.features, const [
+      expect(apiFamilyPlan.features, const [
         '2 Members',
         'Family Group Management',
         'Live Tracking Access',
@@ -352,6 +365,101 @@ void main() {
         'Device Protection Features',
         'Priority Family Notifications',
       ]);
+    });
+
+    testWidgets('plans come from GET /plans: an inactive plan is never '
+        'shown; backend text is shown exactly as sent', (tester) async {
+      await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
+      await tester.pumpAndSettle();
+      expect(find.text('Retired Plan'), findsNothing);
+      expect(find.byKey(const ValueKey('plan-3')), findsNothing);
+      // The "2 Members" feature is the backend's text, not rewritten.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('plan-2')),
+          matching: find.text('2 Members'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('while plans load: spinner, Continue disabled', (tester) async {
+      final never = Completer<List<PlanOption>>();
+      await tester.pumpWidget(
+        _app(
+          initial: RoutePaths.securityPlans,
+          plans: subscriptionPlansProvider.overrideWith((_) => never.future),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('plans-loading')), findsOneWidget);
+      expect(_button(tester, 'Continue').onPressed, isNull);
+    });
+
+    testWidgets('plans fail to load: safe message (never the raw error) and '
+        'Retry loads them', (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        _app(
+          initial: RoutePaths.securityPlans,
+          plans: subscriptionPlansProvider.overrideWith((_) async {
+            calls++;
+            if (calls == 1) {
+              throw const ServerException(
+                'SQLSTATE[42S02]: table missing',
+                statusCode: 500,
+              );
+            }
+            return apiPlans;
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plans-error')), findsOneWidget);
+      expect(find.textContaining('couldn’t load the plans'), findsOneWidget);
+      expect(find.textContaining('SQLSTATE'), findsNothing);
+      expect(_button(tester, 'Continue').onPressed, isNull);
+
+      await _tap(tester, find.text('Retry'));
+      expect(find.byKey(const ValueKey('plan-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-2')), findsOneWidget);
+    });
+
+    testWidgets('no active plans -> a calm empty message', (tester) async {
+      await tester.pumpWidget(
+        _app(initial: RoutePaths.securityPlans, plans: plansOverride(const [])),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plans-empty')), findsOneWidget);
+    });
+
+    testWidgets('card colors alternate by API order, not by id', (
+      tester,
+    ) async {
+      // Reversed order: the Family plan now comes first and is indigo.
+      await tester.pumpWidget(
+        _app(
+          initial: RoutePaths.securityPlans,
+          plans: plansOverride([apiFamilyPlan, apiTrialPlan]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The card's own filled box (the selection outline has no fill).
+      Color colorOf(String key) => tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((d) => d.color)
+          .whereType<Color>()
+          .first;
+
+      expect(colorOf('plan-2'), const Color(0xFF3B3F9E));
+      expect(colorOf('plan-1'), const Color(0xFFC4233D));
     });
 
     testWidgets('no old plans, billing toggle or discount badge', (
@@ -380,22 +488,19 @@ void main() {
       await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
       await tester.pumpAndSettle();
       expect(_button(tester, 'Continue').onPressed, isNull);
-      expect(_planSelected(tester, 'trial'), isFalse);
-      expect(_planSelected(tester, 'family_2'), isFalse);
+      expect(_planSelected(tester, '1'), isFalse);
+      expect(_planSelected(tester, '2'), isFalse);
 
       await _tap(tester, find.text('Trial'));
       expect(_button(tester, 'Continue').onPressed, isNotNull);
-      expect(_planSelected(tester, 'trial'), isTrue);
-      expect(_planSelected(tester, 'family_2'), isFalse);
-      expect(container.read(selectedPlanOptionProvider), trialPlanOption);
+      expect(_planSelected(tester, '1'), isTrue);
+      expect(_planSelected(tester, '2'), isFalse);
+      expect(container.read(selectedPlanOptionProvider), apiTrialPlan);
 
-      await _tap(tester, find.text('Family Plan – 2 Member'));
-      expect(_planSelected(tester, 'trial'), isFalse);
-      expect(_planSelected(tester, 'family_2'), isTrue);
-      expect(
-        container.read(selectedPlanOptionProvider),
-        familyTwoMemberPlanOption,
-      );
+      await _tap(tester, find.text('Family Plan – 2+ Members'));
+      expect(_planSelected(tester, '1'), isFalse);
+      expect(_planSelected(tester, '2'), isTrue);
+      expect(container.read(selectedPlanOptionProvider), apiFamilyPlan);
 
       // UI-only: the payment flow state is untouched.
       final flow = container.read(subscriptionFlowProvider);
@@ -416,8 +521,8 @@ void main() {
     });
 
     testWidgets('summary shows the selected Family plan', (tester) async {
-      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
-      expect(find.text('Family Plan – 2 Member'), findsOneWidget);
+      await _reachPayment(tester, plan: 'Family Plan – 2+ Members');
+      expect(find.text('Family Plan – 2+ Members'), findsOneWidget);
       expect(find.text('30 Days'), findsOneWidget);
       expect(find.text('2 Users'), findsOneWidget);
       expect(find.text('₹199'), findsOneWidget);
@@ -442,7 +547,7 @@ void main() {
 
     testWidgets('demo confirmation shows plan and amount; Cancel saves '
         'nothing and stays on Payment', (tester) async {
-      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
+      await _reachPayment(tester, plan: 'Family Plan – 2+ Members');
       await _tap(tester, find.text('Pay ₹199 (Demo)'));
       final dialog = find.byType(AlertDialog);
       expect(
@@ -459,7 +564,7 @@ void main() {
       expect(
         find.descendant(
           of: dialog,
-          matching: find.text('Family Plan – 2 Member'),
+          matching: find.text('Family Plan – 2+ Members'),
         ),
         findsOneWidget,
       );
@@ -497,10 +602,10 @@ void main() {
     });
 
     testWidgets('Back from Payment keeps the selected plan', (tester) async {
-      await _reachPayment(tester, plan: 'Family Plan – 2 Member');
+      await _reachPayment(tester, plan: 'Family Plan – 2+ Members');
       await _tap(tester, find.byTooltip('Back'));
       expect(find.text('Choose Your Plan'), findsOneWidget);
-      expect(_planSelected(tester, 'family_2'), isTrue);
+      expect(_planSelected(tester, '2'), isTrue);
     });
   });
 
@@ -579,7 +684,7 @@ void main() {
         await tester.pumpWidget(_app(initial: RoutePaths.securityPlans));
         await tester.pumpAndSettle();
         await _tap(tester, find.text('Trial'));
-        await _tap(tester, find.text('Family Plan – 2 Member'));
+        await _tap(tester, find.text('Family Plan – 2+ Members'));
         expect(tester.takeException(), isNull);
       });
     }

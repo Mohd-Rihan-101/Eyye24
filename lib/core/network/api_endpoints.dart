@@ -192,4 +192,38 @@ abstract final class ApiEndpoints {
   /// `POST`: acknowledge an actionable notification (e.g. SOS).
   static String notificationAcknowledge(String id) =>
       '$notifications/${Uri.encodeComponent(id)}/acknowledge';
+
+  // Plans and Razorpay subscription payments (TEST MODE). VERIFIED
+  // contract: Postman collection "EYYE24 Razorpay staging" plus sample
+  // responses checked by the developer (2026-12-01). Bearer auth and the
+  // `{success, message, data}` envelope. Shapes that are still unknown are
+  // parsed only in domain/payment_backend_contract.dart.
+
+  /// `GET`: `data` = list of `{id, name, price: "1.00", duration_days,
+  /// total_users, short_description, status: "1", items[{description}]}`.
+  /// Only `status == "1"` plans are offered.
+  static const String plans = '/plans';
+
+  /// `POST` JSON `{plan_id: <int>}`: the backend prices the plan, creates
+  /// the Razorpay order and a pending subscription, and returns
+  /// `{payment_order_id, order_id, status, amount (paise), currency,
+  /// subscription_id, key, plan_name, customer_name, customer_mobile}`.
+  /// Never retried automatically.
+  static const String createOrder = '/create-order';
+
+  /// `POST` JSON `{razorpay_order_id, razorpay_payment_id,
+  /// razorpay_signature}`: the backend verifies the signature. A 422 uses
+  /// Laravel's `{message, errors}` shape. Success body: NOT yet known.
+  /// Never retried automatically.
+  static const String verifyPayment = '/verify-payment';
+
+  /// `GET`: `{payment_order_id, order_id, razorpay_payment_id, status,
+  /// amount, currency, subscription_id, paid_at}` for one of the user's
+  /// orders. Only `status: "pending"` is a confirmed value.
+  static String paymentStatus(String orderId) =>
+      '/payments/${Uri.encodeComponent(orderId)}/status';
+
+  /// `GET`: `{is_active: bool, subscription: null | {...}}`. `is_active` is
+  /// the app's only source of truth for "has an active plan".
+  static const String currentSubscription = '/subscriptions/current';
 }

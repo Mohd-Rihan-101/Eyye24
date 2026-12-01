@@ -12,8 +12,8 @@ import 'package:eyye24_app/features/subscription/data/local_demo_payment_gateway
 import 'package:eyye24_app/features/subscription/data/local_subscription_repository.dart';
 import 'package:eyye24_app/features/subscription/domain/payment.dart';
 import 'package:eyye24_app/features/subscription/domain/plan_checkout.dart';
+import 'package:eyye24_app/features/subscription/domain/plan_option.dart';
 import 'package:eyye24_app/features/subscription/domain/user_subscription.dart';
-import 'package:eyye24_app/features/subscription/presentation/models/plan_option.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/plan_purchase_controller.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_status_provider.dart';
 
@@ -55,14 +55,14 @@ void main() {
     test('Trial: expiresAt = confirmedAt + 15 days, in UTC', () {
       final s = UserSubscription.activate(
         userId: 7,
-        plan: trialPlanOption.checkoutPlan,
+        plan: apiTrialPlan.checkoutPlan,
         transactionId: 'DEMO-1',
         confirmedAt: _confirmedAt,
         source: localDemoPaymentSource,
       );
       expect(s.startedAt, _confirmedAt);
       expect(s.expiresAt, DateTime.utc(2026, 12, 1, 10, 30));
-      expect(s.expiresAt.isUtc, isTrue);
+      expect(s.expiresAt!.isUtc, isTrue);
       expect(s.amountPaise, 100);
       expect(s.durationDays, 15);
       expect(s.totalUsers, 1);
@@ -71,7 +71,7 @@ void main() {
     test('Family: expiresAt = confirmedAt + 30 days', () {
       final s = UserSubscription.activate(
         userId: 7,
-        plan: familyTwoMemberPlanOption.checkoutPlan,
+        plan: apiFamilyPlan.checkoutPlan,
         transactionId: 'DEMO-1',
         confirmedAt: _confirmedAt,
         source: localDemoPaymentSource,
@@ -84,7 +84,7 @@ void main() {
     test('a local-time confirmation is stored as the same UTC instant', () {
       final local = DateTime(2026, 11, 16, 16);
       final s = testSubscription(userId: 7, confirmedAt: local);
-      expect(s.startedAt.isUtc, isTrue);
+      expect(s.startedAt!.isUtc, isTrue);
       expect(s.startedAt, local.toUtc());
     });
 
@@ -92,10 +92,13 @@ void main() {
       final s = testSubscription(userId: 7, confirmedAt: _confirmedAt);
       final oneMs = const Duration(milliseconds: 1);
       expect(s.isActiveFor(7, _confirmedAt), isTrue);
-      expect(s.isActiveFor(7, s.expiresAt.subtract(oneMs)), isTrue);
-      expect(s.isActiveFor(7, s.expiresAt), isFalse);
-      expect(s.statusAt(s.expiresAt), SubscriptionStatus.expired);
-      expect(s.isActiveFor(7, s.expiresAt.add(const Duration(days: 9))), false);
+      expect(s.isActiveFor(7, s.expiresAt!.subtract(oneMs)), isTrue);
+      expect(s.isActiveFor(7, s.expiresAt!), isFalse);
+      expect(s.statusAt(s.expiresAt!), SubscriptionStatus.expired);
+      expect(
+        s.isActiveFor(7, s.expiresAt!.add(const Duration(days: 9))),
+        false,
+      );
       // The stored status itself is never rewritten.
       expect(s.status, SubscriptionStatus.active);
     });
@@ -174,10 +177,7 @@ void main() {
         );
         expect(gateway.isDemo, isTrue);
         expect(gateway.source, 'local_demo');
-        final result = await gateway.pay(
-          trialPlanOption.checkoutPlan,
-          userId: 7,
-        );
+        final result = await gateway.pay(apiTrialPlan.checkoutPlan, userId: 7);
         expect(
           (result as PaymentConfirmed).transactionId,
           matches(
@@ -236,10 +236,7 @@ void main() {
           const PaymentConfirmed(transactionId: 'TX-1'),
         );
         make(gateway);
-        expect(
-          await buy(familyTwoMemberPlanOption),
-          PlanPurchaseOutcome.activated,
-        );
+        expect(await buy(apiFamilyPlan), PlanPurchaseOutcome.activated);
 
         expect(gateway.calls.single.$2, _user.id);
         expect(gateway.calls.single.$1.amountPaise, 19900);
@@ -257,14 +254,14 @@ void main() {
 
     test('cancelled -> nothing saved, no error', () async {
       make(_ScriptedGateway(const PaymentCancelled()));
-      expect(await buy(trialPlanOption), PlanPurchaseOutcome.cancelled);
+      expect(await buy(apiTrialPlan), PlanPurchaseOutcome.cancelled);
       expect(store.values, isEmpty);
       expect(container.read(planPurchaseProvider).error, isNull);
     });
 
     test('failed -> nothing saved, error shown', () async {
       make(_ScriptedGateway(const PaymentFailed('Declined.')));
-      expect(await buy(trialPlanOption), PlanPurchaseOutcome.failed);
+      expect(await buy(apiTrialPlan), PlanPurchaseOutcome.failed);
       expect(store.values, isEmpty);
       expect(container.read(planPurchaseProvider).error, 'Declined.');
     });
@@ -276,7 +273,7 @@ void main() {
           _ScriptedGateway(const PaymentConfirmed(transactionId: 'TX-1')),
           localStore: _DroppingStore(),
         );
-        expect(await buy(trialPlanOption), PlanPurchaseOutcome.failed);
+        expect(await buy(apiTrialPlan), PlanPurchaseOutcome.failed);
         expect(container.read(subscriptionStatusProvider).value, isNull);
       },
     );
@@ -286,7 +283,7 @@ void main() {
         const PaymentConfirmed(transactionId: 'TX-1'),
       );
       make(gateway, signedIn: false);
-      expect(await buy(trialPlanOption), PlanPurchaseOutcome.failed);
+      expect(await buy(apiTrialPlan), PlanPurchaseOutcome.failed);
       expect(gateway.calls, isEmpty);
     });
 
@@ -298,7 +295,7 @@ void main() {
       await LocalSubscriptionRepository(
         store,
       ).save(testSubscription(userId: _user.id, confirmedAt: _confirmedAt));
-      expect(await buy(trialPlanOption), PlanPurchaseOutcome.failed);
+      expect(await buy(apiTrialPlan), PlanPurchaseOutcome.failed);
       expect(gateway.calls, isEmpty);
       expect(
         (await LocalSubscriptionRepository(

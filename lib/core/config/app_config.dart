@@ -107,6 +107,24 @@ abstract final class AppConfig {
     defaultValue: true,
   );
 
+  /// Whether plan purchases go through Razorpay Standard Checkout in TEST
+  /// MODE (backend order -> Razorpay Checkout -> backend signature
+  /// verification -> backend subscription status). OFF unless built with
+  /// `--dart-define=EYYE24_RAZORPAY_TEST=true`. Uses the verified
+  /// `/create-order`, `/verify-payment`, `/payments/{id}/status` and
+  /// `/subscriptions/current` endpoints (see docs/RAZORPAY_TEST_INTEGRATION
+  /// .md). Off, purchases keep using the labelled local demo. Plans (and
+  /// their backend IDs) always come from `GET /plans`.
+  ///
+  /// Never honoured with `APP_ENV=production`, and the app refuses any key
+  /// that is not a `rzp_test_` key — there is no live-mode switch. For
+  /// internal APK testing only: never set it for a Play Store or App Store
+  /// build (see the doc's distribution section). Read it through
+  /// `paymentProviderProvider`.
+  static const bool razorpayTestEnabled = bool.fromEnvironment(
+    'EYYE24_RAZORPAY_TEST',
+  );
+
   static bool get isProduction => environment == 'production';
 
   static bool get isDevelopment => environment == 'development';

@@ -1,0 +1,71 @@
+# EYYE24 — Development Context (master reference)
+
+Read this first in every new Claude Code chat. Last full audit: 2026-11-29 (`main` @ `e51e728` + uncommitted Razorpay work).
+Details: `PROJECT_OVERVIEW.md`, `IMPLEMENTED_FEATURES.md`, `API_INTEGRATION_STATUS.md`, `TECHNICAL_ISSUES.md`, and the feature docs in `docs/`.
+
+## What it is
+EYYE24 is a family-safety Flutter app (Android first; iOS not yet buildable). Users sign in with mobile + OTP, then create or join a Safe Circle (family). Inside it: live location on Google Maps, SOS alerts, FCM push, Screen Time and plans. The backend is a separate Laravel API at `https://eyye24.com/api/v1` with Sanctum bearer tokens. Our job is the Flutter client and API integration.
+
+## Stack (verified)
+Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 18 · Dio 5 via `ApiClient` · flutter_secure_storage (token **and** local prefs; there is **no shared_preferences**) · sqflite (location queue) · geolocator 14 · google_maps_flutter · firebase_messaging + flutter_local_notifications · connectivity_plus · image_picker · razorpay_flutter 1.4.7 (uncommitted). Not present: url_launcher, package_info, device_info, json codegen.
+
+## Architecture rules (follow these)
+- Feature-first: `lib/features/<f>/{data,domain,presentation/{providers,screens,widgets,utils}}`. Shared code is in `lib/core/`.
+- **One HTTP client:** `authApiClientProvider`. Inject it into a `XRemoteDataSourceImpl` through a provider. Never create another Dio.
+- **Every path goes in `ApiEndpoints`**, with a doc comment giving the source document and contract status.
+- Data sources unwrap `{success, message, data}`. `success:false` or an unreadable body throws `ServerException`. **Never return guessed or empty data.** Hand-written `fromJson` in domain models.
+- Errors: `AppException` subtypes. Show them with `describeAuthError(e, fallback: '…')`. On 401, call `authSessionProvider.notifier.expireSession()` (per feature, not global).
+- Mutations are **never auto-retried** (SMS, SOS and payments must not duplicate). GET gets one connection-level retry inside `ApiClient`.
+- Session safety: watch `authSessionProvider.select((s) => s.user?.id)`, and drop stale async results with a session object or generation counter. Use `UserScopedNotifier` for per-user local state. Use `logoutHooksProvider` for anything that needs the token at logout.
+- Feature flags: `bool.fromEnvironment` in `AppConfig`, exposed through a provider (overridable in tests). New unverified/proposed backend contracts go **behind an off-by-default flag**.
+- Demo mode (`demoModeProvider`) shows labelled demos only. It is always off in production. Never present demo data as real.
+- UI building blocks are in `core/widgets` (`AppScaffold`, `AppButton`, `AppCard`, `AppErrorView`, `AppLoader`, `AppNotice`, `AppTextField`, `SettingsTile`, `DemoBadge`, `AppFeaturePlaceholder`). Theme is in `core/theme` (Epilogue font, light only).
+- Tests: fakes and test doubles per feature in `test/features/<f>/*_test_doubles.dart` and `test/support/`. Fake-HTTP tests for data sources. Opt-in live GET tests in `test/live/`.
+
+## Build flags (`lib/core/config/app_config.dart`)
+`API_BASE_URL`, `APP_ENV` (production ⇒ no demo, no Razorpay), `EYYE24_DEMO`, `APP_VERSION`,
+`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API`, `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (plan IDs now come from `GET /plans`; the old `_TRIAL_PLAN_ID`/`_FAMILY2_PLAN_ID` defines were removed 2026-12-01).
+Presets: `dart_defines/live_sos.json`, `client_demo.json`, `production.json`. Flags are compile-time: a plain `flutter run` drops them.
+Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
+
+## Feature status (one line each)
+| Feature | Status |
+|---|---|
+| Auth OTP / session / logout | Done, API integrated, live-verified |
+| Profile + photo | API integrated |
+| Family / Safe Circle (21 APIs) | API integrated. GETs live-verified, most mutations not |
+| Live location (status, upload, sharing, offline queue + batch) | API integrated, on by default, Android only |
+| Family map (Google Maps, markers, freshness, 20 s poll) | API integrated, Android only |
+| Location onboarding screens (permission/mode/consent) | UI-only mocks, **not linked** to real tracking. Home safety card uses the mock |
+| Location history/trail | Not implemented, no API |
+| SOS trigger/details/ack/resolve | Behind `EYYE24_SOS_API`, live-verified once. **Sends no coordinates.** SOS location APIs 5–7 missing |
+| FCM push (Android) + device register | Integrated. iOS push not set up |
+| Notification inbox / prefs | Behind flags. Backend inbox always empty |
+| Lost Phone | Device list behind flag. Ring/Track missing |
+| Special Ring | Sample data only |
+| Safety Reminder | In-memory UI only. Safety-check client unused |
+| Call/WhatsApp | Members from API. No dialer (no url_launcher) |
+| Screen Time | Android local only. iOS not in Xcode. No backend |
+| Subscription | Plans from `GET /plans` (default build). Payment: local demo by default; Razorpay TEST via `EYYE24_RAZORPAY_TEST` on the verified endpoints (`/create-order`, `/verify-payment`, `/payments/{id}/status`, `/subscriptions/current`); `is_active` is the only source of truth. Branch `feature/razorpay-integration`, **uncommitted, not yet device-tested**. See `RAZORPAY_AUDIT.md` |
+| Settings/Help/Feedback/About/Legal | Local UI. Feedback not sent. Legal is an outline |
+
+## Top open issues
+1. Razorpay: device-test it in test mode, get the unknown response shapes from the backend (`RAZORPAY_AUDIT.md`), then commit.
+2. SOS should attach location. SOS location APIs 5–7 need backend contracts.
+3. Onboarding location consent is a mock and disconnected from the real `LocationTrackingController`.
+4. 401 → logout is missing in SOS, inbox and screen time controllers (subscription fixed 2026-12-01).
+5. iOS: no location/photo usage strings, no Maps key, no GoogleService-Info.plist/APNs, wrong Firebase iOS bundle id, never built.
+6. README and several code comments are stale (location, SOS, payments).
+
+## Backend items to request (never invent these)
+Location history API · SOS APIs 5–7 sample responses and auth rules · Razorpay: verify-payment success body, payment status values, active subscription shape, idempotency, cleanup of abandoned orders, renewal/expiry · device ring/locate · safety reminder API · feedback · legal content · screen time sync · account deletion · inbox record creation for invitations/SOS · `channel_id` on SOS pushes · response bodies of family mutations and location endpoints.
+
+## Working agreement (from the developer)
+Inspect before changing · preserve the architecture · reuse existing widgets/providers/clients · no unnecessary dependencies · don't touch unrelated files · never replace real APIs with hardcoded data unless asked · never invent endpoints/fields: ask for Postman/docs · handle loading/empty/error states · keep Android and iOS compatible · after changes run `flutter analyze` + relevant `flutter test`, add tests, report honestly what was and wasn't verified · step-by-step plan → implement → test → report modified files and remaining issues.
+
+## Baseline (2026-11-29)
+`flutter analyze`: no issues · `flutter test`: 1392 passed, 22 skipped (opt-in live), 0 failed.
+Emulator tips: see `tool/*.bat` and the developer's memory notes (emulator DNS fix, `adb install --no-streaming`).
+
+## Razorpay integration (2026-12-01)
+`flutter test`: 1454 passed, 22 skipped, 0 failed (baseline before this work: 1383 passed, 9 failed in the pre-existing Choose Plan tests). Unknown backend shapes live only in `lib/features/subscription/domain/payment_backend_contract.dart`.

@@ -40,7 +40,7 @@ const _userB = AuthUser(
 );
 
 const _familyPlan = CheckoutPlan(
-  id: 'family_2',
+  planId: 2,
   name: 'Family Plan – 2 Member',
   amountPaise: 19900,
   durationDays: 30,
@@ -112,6 +112,7 @@ Future<void> _launch(WidgetTester tester, _Device device) async {
         localStoreProvider.overrideWithValue(device.store),
         subscriptionClockProvider.overrideWithValue(() => device.now),
         recordApiCalls(device.recorder),
+        plansOverride(),
       ],
       child: const EyyeApp(),
     ),
@@ -353,12 +354,12 @@ void main() {
     await _launch(tester, device);
     await _buyWithDemoPayment(
       tester,
-      planName: 'Family Plan – 2 Member',
+      planName: 'Family Plan – 2+ Members',
       price: '₹199',
     );
     expect(find.text('Demo Payment Successful'), findsOneWidget);
     final saved = device.saved(_userA.id)!;
-    expect(saved.planId, 'family_2');
+    expect(saved.planId, '2'); // the backend plan id from GET /plans
     expect(saved.amountPaise, 19900);
     expect(saved.totalUsers, 2);
     expect(saved.startedAt, device.now);
@@ -407,7 +408,7 @@ void main() {
 
     final saved = device.saved(_userA.id)!;
     expect(saved.userId, _userA.id);
-    expect(saved.planId, 'trial');
+    expect(saved.planId, '1'); // the backend plan id from GET /plans
     expect(saved.planName, 'Trial');
     expect(saved.amountPaise, 100);
     expect(saved.durationDays, 15);
