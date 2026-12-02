@@ -68,4 +68,4 @@ Inspect before changing · preserve the architecture · reuse existing widgets/p
 Emulator tips: see `tool/*.bat` and the developer's memory notes (emulator DNS fix, `adb install --no-streaming`).
 
 ## Razorpay integration (2026-12-01)
-`flutter test`: 1454 passed, 22 skipped, 0 failed (baseline before this work: 1383 passed, 9 failed in the pre-existing Choose Plan tests). Unknown backend shapes live only in `lib/features/subscription/domain/payment_backend_contract.dart`.
+`flutter analyze`: no issues. `flutter test`: 1432 passed, 22 skipped, 0 failed, after the dead-code removal (1454 before it; baseline before this work: 1383 passed, 9 failed in the pre-existing Choose Plan tests). WIP snapshot commit `1db7146` (local, not pushed). Unknown backend shapes live only in `lib/features/subscription/domain/payment_backend_contract.dart`.

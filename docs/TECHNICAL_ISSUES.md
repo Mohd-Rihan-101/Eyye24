@@ -27,7 +27,7 @@ Every item was verified in source or config unless it is marked [D] (from docs) 
 | 2.7 | Medium | **Notification inbox** stays empty: the backend creates no records. Acknowledge (API 9) has no caller. Preferences sync is behind a flag. |
 | 2.8 | Low | **Feedback** is stored locally and never sent. **Legal pages** are outlines. |
 | 2.9 | Low | **Screen Time** has no backend. The iOS implementation is not in Xcode. No limit notifications on Android. |
-| 2.10 | Low | **`/security/payment-success`** (`PaymentSuccessScreen`) is registered, but nothing navigates to it. It is dead code from the old Individual/Family flow, together with `PaymentRepository`, `payment_ui_preview.dart` and `SubscriptionFlowController.payNow`. Removal is approved and scheduled as the last step (see `RAZORPAY_AUDIT.md §7`). |
+| 2.10 | Resolved | The dead `/security/payment-success` route and screen, `PaymentRepository`, `payment_ui_preview.dart`, the `payNow` path and the old `PlanType`/`BillingCycle` models were removed on 2026-12-01, after the WIP snapshot commit (see `RAZORPAY_AUDIT.md §7`). |
 | 2.11 | Medium | **Razorpay pending orders.** After a cancel or failure, the order is kept and reused (after a status check) only for the same plan. Choosing a different plan creates a new backend order and pending subscription; the old one is left to the backend. Whether the backend cleans up abandoned orders is unknown. |
 
 ## 3. Architecture issues

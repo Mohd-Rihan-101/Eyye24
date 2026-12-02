@@ -56,7 +56,6 @@ import '../../features/subscription/presentation/screens/choose_plan_screen.dart
 import '../../features/subscription/presentation/screens/confirmed_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/payment_screen.dart';
-import '../../features/subscription/presentation/screens/payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/uninstall_protection_screen.dart';
 import 'app_shell.dart';
 import 'route_paths.dart';
@@ -239,10 +238,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.securityPayment,
         builder: (context, state) => const PaymentScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.securityPaymentSuccess,
-        builder: (context, state) => const PaymentSuccessScreen(),
       ),
       GoRoute(
         path: RoutePaths.securityDemoPaymentSuccess,

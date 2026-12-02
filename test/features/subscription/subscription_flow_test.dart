@@ -10,19 +10,14 @@ import 'package:go_router/go_router.dart';
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
-import 'package:eyye24_app/features/subscription/data/payment_ui_preview.dart';
-import 'package:eyye24_app/features/subscription/domain/payment.dart';
-import 'package:eyye24_app/features/subscription/domain/subscription_plan.dart';
 import 'package:eyye24_app/features/subscription/domain/plan_option.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/selected_plan_option_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_plans_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_controller.dart';
-import 'package:eyye24_app/features/subscription/presentation/providers/subscription_flow_state.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_status_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/choose_plan_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/payment_screen.dart';
-import 'package:eyye24_app/features/subscription/presentation/screens/payment_success_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/screens/uninstall_protection_screen.dart';
 import 'package:eyye24_app/features/subscription/presentation/widgets/security_subscription_entry_card.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
@@ -84,10 +79,6 @@ Widget _app({String initial = RoutePaths.home, Override? plans}) {
             builder: (context, state) => const PaymentScreen(),
           ),
           GoRoute(
-            path: RoutePaths.securityPaymentSuccess,
-            builder: (context, state) => const PaymentSuccessScreen(),
-          ),
-          GoRoute(
             path: RoutePaths.securityDemoPaymentSuccess,
             builder: (context, state) => const DemoPaymentSuccessScreen(),
           ),
@@ -146,25 +137,6 @@ Future<void> _reachPayment(WidgetTester tester, {String plan = 'Trial'}) async {
   await _tap(tester, find.text('Continue'));
   // On Payment: the demo pay button (the method list is hidden in demo).
   expect(find.textContaining('(Demo)'), findsOneWidget);
-}
-
-/// Payment Success is no longer reachable from the display-only website
-/// plans (Pay Now stays disabled for them), so its tests drive the
-/// unchanged legacy flow directly: the controller's preview payment, then
-/// go() to Success exactly as the Payment screen does.
-Future<void> _reachPaymentSuccessPreview(WidgetTester tester) async {
-  await tester.pumpWidget(_app());
-  await tester.pumpAndSettle();
-  final controller = container.read(subscriptionFlowProvider.notifier)
-    ..selectCycle(BillingCycle.yearly)
-    ..selectPaymentMethod(PaymentMethod.upi);
-  final outcome = controller.payNow();
-  await tester.pump(paymentUiPreviewDelay);
-  expect(await outcome, PayNowOutcome.uiPreview);
-  GoRouter.of(
-    tester.element(find.text('HOME STUB')),
-  ).go(RoutePaths.securityPaymentSuccess);
-  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -502,11 +474,10 @@ void main() {
       expect(_planSelected(tester, '2'), isTrue);
       expect(container.read(selectedPlanOptionProvider), apiFamilyPlan);
 
-      // UI-only: the payment flow state is untouched.
+      // UI-only: selecting a plan leaves the flow state untouched.
       final flow = container.read(subscriptionFlowProvider);
-      expect(flow.cycle, isNull);
-      expect(flow.amount, isNull);
-      expect(flow.paymentRequest, isNull);
+      expect(flow.firstGuardian, isNull);
+      expect(flow.secondGuardian, isNull);
     });
   });
 
@@ -609,54 +580,11 @@ void main() {
     });
   });
 
-  group('Payment Success (legacy UI preview, unchanged screen)', () {
-    testWidgets('marked as preview, no transaction ID; Go to Home resets', (
-      tester,
-    ) async {
-      await _reachPaymentSuccessPreview(tester);
-      expect(find.text('Payment Successful'), findsOneWidget);
-      expect(find.text('Welcome to EYYE24!'), findsOneWidget);
-      expect(find.text('UI PREVIEW'), findsOneWidget);
-      expect(find.textContaining('No payment was processed'), findsOneWidget);
-      expect(
-        find.text(
-          'Transaction ID will appear after successful Razorpay payment.',
-        ),
-        findsOneWidget,
-      );
-
-      await _tap(tester, find.text('Manage Subscription'));
-      expect(find.textContaining('coming next'), findsOneWidget);
-      ScaffoldMessenger.of(
-        tester.element(find.text('Go to Home')),
-      ).hideCurrentSnackBar();
-      await tester.pumpAndSettle();
-
-      await _tap(tester, find.text('Go to Home'));
-      expect(find.text('HOME STUB'), findsOneWidget);
-      expect(
-        container.read(subscriptionFlowProvider).completion,
-        CheckoutCompletion.none,
-      );
-    });
-
-    testWidgets('system Back returns Home, not Payment', (tester) async {
-      await _reachPaymentSuccessPreview(tester);
-      expect(find.text('Payment Successful'), findsOneWidget);
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('HOME STUB'), findsOneWidget);
-      expect(find.text('Payment Method'), findsNothing);
-    });
-  });
-
   group('small screen with keyboard does not overflow', () {
     for (final route in const [
       RoutePaths.securityUninstallProtection,
       RoutePaths.securityPlans,
       RoutePaths.securityPayment,
-      RoutePaths.securityPaymentSuccess,
       RoutePaths.securityDemoPaymentSuccess,
     ]) {
       testWidgets(route, (tester) async {

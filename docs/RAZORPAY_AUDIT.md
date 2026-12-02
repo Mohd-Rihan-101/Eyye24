@@ -283,3 +283,24 @@ Choose Plan: the design is unchanged.
 - **Baseline:** 1383 passed, 22 skipped, 9 failed. 8 of the failures were in `subscription_flow_test.dart` (pre-existing, from the Choose Plan redesign). The 9th could not be identified from the captured output.
 - **Now:** 1454 passed, 22 skipped, 0 failed.
 - `flutter analyze`: no issues (after restoring the accidentally reformatted files, TECHNICAL_ISSUES 1.6).
+
+## 10. Dead code removed (2026-12-01, after WIP snapshot `1db7146`)
+
+| Removed | Why |
+|---|---|
+| `RoutePaths.securityPaymentSuccess`, its `GoRoute` and import in `app_router.dart`, and `presentation/screens/payment_success_screen.dart` | The old flow's success screen; nothing navigated to it |
+| `data/payment_repository.dart`, `data/payment_ui_preview.dart` | The repository was always null; the preview path was only for the old flow |
+| `SubscriptionFlowController`: `PayNowOutcome`, `selectPlan`, `selectCycle`, `selectPaymentMethod`, `payNow`, `_checkout`, `reset` | The old payment path (`reset`'s only caller was the removed screen). **`setGuardians` is kept** |
+| `SubscriptionFlowState`: `CheckoutCompletion` and the plan, cycle, payment-method, processing, error and transaction fields | Old payment state. **`firstGuardian` and `secondGuardian` are kept** |
+| `domain/payment.dart`: `PaymentMethod`, `PaymentRequest` | Old model (`PaymentResult` types kept) |
+| `domain/subscription_plan.dart` (`PlanType`, `BillingCycle`, `formatRupees`) | Old Individual/Family monthly/yearly model; prices now come from `GET /plans` (`formatPaise`) |
+| `presentation/models/plan_option.dart` | Temporary re-export after `PlanOption` moved to `domain/` |
+| The plan-id build flags | Already removed from `AppConfig` during the integration; no leftovers in code, `dart_defines/`, `.vscode/` or README |
+
+Tests removed. Each one covered only the removed code:
+
+- `subscription_flow_controller_test.dart`: 12 tests (plan/cycle selection, `payNow`, the repository and `reset`). The guardian test is kept.
+- `subscription_domain_test.dart`: 7 tests (`PlanType`, `BillingCycle`, `formatRupees`, `PaymentMethod`, `PaymentRequest`). The guardian-validation tests are kept.
+- `subscription_flow_test.dart`: the 2 "Payment Success (legacy UI preview)" tests and the `/security/payment-success` case of the small-screen overflow loop.
+
+In the same file, the Choose Plan test's check that "selection leaves the flow state untouched" now asserts on the guardian fields: the payment fields it used to check no longer exist.
