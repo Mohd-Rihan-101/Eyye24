@@ -8,7 +8,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
-import '../../domain/subscription_plan.dart';
+import '../../domain/plan_option.dart';
 import '../providers/subscription_status_provider.dart';
 import '../utils/subscription_dates.dart';
 import '../widgets/subscription_widgets.dart';
@@ -73,21 +73,27 @@ class DemoPaymentSuccessScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SummaryRow(label: 'Plan', value: subscription.planName),
+                  SummaryRow(
+                    label: 'Plan',
+                    value: subscription.planName ?? '—',
+                  ),
                   const SizedBox(height: 10),
                   SummaryRow(
                     label: 'Duration',
-                    value: '${subscription.durationDays} Days',
+                    value: '${subscription.durationDays ?? '—'} Days',
                   ),
                   const SizedBox(height: 10),
                   SummaryRow(
                     label: 'Valid until',
-                    value: formatSubscriptionDateTime(subscription.expiresAt),
+                    value: switch (subscription.expiresAt) {
+                      final expiry? => formatSubscriptionDateTime(expiry),
+                      null => '—',
+                    },
                   ),
                   const SizedBox(height: 10),
                   SummaryRow(
                     label: 'Amount (demo)',
-                    value: formatRupees(subscription.amountRupees),
+                    value: formatPaise(subscription.amountPaise ?? 0),
                     emphasize: true,
                   ),
                   const Padding(
@@ -102,7 +108,7 @@ class DemoPaymentSuccessScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   SelectableText(
-                    subscription.transactionId,
+                    subscription.transactionId ?? '—',
                     style: AppTextStyles.titleMedium,
                   ),
                 ],

@@ -59,18 +59,22 @@ abstract final class RoutePaths {
   static const String locationTrackingMode = '/location/tracking-mode';
   static const String locationConsent = '/location/consent';
 
-  /// Security & Subscription flow (UI/state only — no payment integration
-  /// yet): Uninstall Protection -> Choose Plan -> Payment -> Payment
-  /// Success, which returns to Home.
+  /// Security & Subscription flow: Uninstall Protection -> Choose Plan
+  /// (`GET /plans`) -> Payment -> demo or confirmed Payment Success, which
+  /// returns to Home.
   static const String securityUninstallProtection =
       '/security/uninstall-protection';
   static const String securityPlans = '/security/plans';
   static const String securityPayment = '/security/payment';
-  static const String securityPaymentSuccess = '/security/payment-success';
 
   /// After a LOCAL DEMO payment (no real money): clearly labelled as demo.
   static const String securityDemoPaymentSuccess =
       '/security/demo-payment-success';
+
+  /// After a Razorpay (TEST MODE) payment the BACKEND verified and whose
+  /// subscription it reports active. Never reached from a client callback
+  /// alone.
+  static const String securityPaymentConfirmed = '/security/payment-confirmed';
 
   /// Home Quick Actions and Safety Reminder (UI/local state only — no
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.

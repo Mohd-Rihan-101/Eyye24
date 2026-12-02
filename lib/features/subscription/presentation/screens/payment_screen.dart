@@ -6,35 +6,51 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/app_icon_badge.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
-import '../../data/local_demo_payment_gateway.dart';
-import '../../domain/payment.dart';
+import '../../data/payment_providers.dart';
+import '../../domain/payment_provider.dart';
 import '../../domain/plan_checkout.dart';
-import '../../domain/subscription_plan.dart';
-import '../models/plan_option.dart';
+import '../../domain/plan_option.dart';
 import '../providers/plan_purchase_controller.dart';
 import '../providers/selected_plan_option_provider.dart';
-import '../providers/subscription_flow_controller.dart';
 import '../widgets/subscription_widgets.dart';
 
 /// Payment: summary of the plan picked on Choose Plan, then pay.
 ///
 /// Pay goes through [PlanPurchaseController] and the configured
-/// [PlanPaymentGateway]. Today that is the LOCAL DEMO gateway, so the
-/// button and a notice say "Demo", a confirmation dialog states that no
-/// real money will be deducted, and nothing external (Razorpay, UPI,
-/// banking apps) is ever opened. The payment-method list and the Razorpay
-/// line are shown only for a real gateway.
-class PaymentScreen extends ConsumerWidget {
+/// [PlanPaymentGateway]:
+///  * LOCAL DEMO (default): the button and a notice say "Demo", a
+///    confirmation dialog states that no real money will be deducted, and
+///    nothing external is ever opened.
+///  * RAZORPAY TEST MODE (`EYYE24_RAZORPAY_TEST=true`): Pay Now asks the
+///    backend for an order and opens Razorpay Standard Checkout, which
+///    shows its own payment methods (so there is no method list here).
+///    Only a backend-verified, backend-active subscription leads to
+///    Payment Success; a failure offers Retry, a cancel stays here, and an
+///    unconfirmed payment offers "Check Payment Status".
+///  * UNAVAILABLE (Razorpay requested where it is not allowed): Pay is
+///    disabled with a notice.
+class PaymentScreen extends ConsumerStatefulWidget {
   const PaymentScreen({super.key});
 
-  static const _methodIcons = {
-    PaymentMethod.upi: Icons.qr_code_2_rounded,
-    PaymentMethod.card: Icons.credit_card_rounded,
-    PaymentMethod.netBanking: Icons.account_balance_rounded,
-    PaymentMethod.wallet: Icons.account_balance_wallet_rounded,
-  };
+  @override
+  ConsumerState<PaymentScreen> createState() => _PaymentScreenState();
+}
+
+class _PaymentScreenState extends ConsumerState<PaymentScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Returning to Payment with a payment still awaiting the backend (app
+    // killed, network lost after paying): ask the server once, right away.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final pending = await ref.read(pendingPaymentOrderProvider.future);
+      if (!mounted || pending == null || !pending.isAwaitingConfirmation) {
+        return;
+      }
+      await _checkStatus(context, ref, ref.read(planPaymentGatewayProvider));
+    });
+  }
 
   Future<void> _pay(
     BuildContext context,
@@ -49,21 +65,45 @@ class PaymentScreen extends ConsumerWidget {
     final outcome = await purchase.purchase(option);
     if (!context.mounted) return;
     if (outcome == PlanPurchaseOutcome.activated) {
-      // go(), not push(): a finished checkout must not be re-entered via
-      // Back. The demo gateway is the only one today, so its labelled
-      // success screen is the only destination.
-      context.go(RoutePaths.securityDemoPaymentSuccess);
+      _goToSuccess(context, gateway);
     }
   }
 
+  Future<void> _checkStatus(
+    BuildContext context,
+    WidgetRef ref,
+    PlanPaymentGateway gateway,
+  ) async {
+    final outcome = await ref.read(planPurchaseProvider.notifier).checkStatus();
+    if (!context.mounted) return;
+    if (outcome == PlanPurchaseOutcome.activated) {
+      _goToSuccess(context, gateway);
+    }
+  }
+
+  /// go(), not push(): a finished checkout must not be re-entered via Back.
+  static void _goToSuccess(BuildContext context, PlanPaymentGateway gateway) {
+    context.go(
+      gateway.isDemo
+          ? RoutePaths.securityDemoPaymentSuccess
+          : RoutePaths.securityPaymentConfirmed,
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final flow = ref.watch(subscriptionFlowProvider);
-    final controller = ref.read(subscriptionFlowProvider.notifier);
+  Widget build(BuildContext context) {
     final option = ref.watch(selectedPlanOptionProvider);
     final gateway = ref.watch(planPaymentGatewayProvider);
+    final provider = ref.watch(paymentProviderProvider);
     final purchase = ref.watch(planPurchaseProvider);
     final isDemo = gateway.isDemo;
+    final isRazorpay = !isDemo && provider == PaymentProvider.razorpayTest;
+    final pendingOrder = ref.watch(pendingPaymentOrderProvider).value;
+    // Only a payment the backend still has to settle — not an order kept
+    // after a cancel or failure (that one is simply reused by Pay Now).
+    final awaitingConfirmation =
+        isRazorpay &&
+        (purchase.isPending || (pendingOrder?.isAwaitingConfirmation ?? false));
 
     return PopScope(
       canPop: !purchase.isProcessing,
@@ -75,7 +115,7 @@ class PaymentScreen extends ConsumerWidget {
             title: 'Payment',
             subtitle: isDemo
                 ? 'Review your plan before the demo payment.'
-                : 'Review your plan and choose how you’d like to pay.',
+                : 'Review your plan, then pay securely with Razorpay.',
           ),
           const SizedBox(height: 20),
           if (option == null)
@@ -90,38 +130,67 @@ class PaymentScreen extends ConsumerWidget {
           const SizedBox(height: 20),
           if (isDemo)
             const _DemoModeNotice()
-          else ...[
-            Text('Payment Method', style: AppTextStyles.titleMedium),
-            const SizedBox(height: 10),
-            for (final method in PaymentMethod.values) ...[
-              SubscriptionOptionCard(
-                title: method.label,
-                leading: AppIconBadge(
-                  icon: _methodIcons[method]!,
-                  size: AppIconBadgeSize.small,
-                  background: AppColors.navySoft,
-                  foreground: AppColors.navy,
-                ),
-                selected: flow.paymentMethod == method,
-                onTap: purchase.isProcessing
-                    ? null
-                    : () => controller.selectPaymentMethod(method),
-              ),
-              const SizedBox(height: 10),
-            ],
+          else if (isRazorpay)
+            const _PaymentNotice(
+              key: ValueKey('razorpay-test-mode'),
+              tone: AppCardTone.warning,
+              icon: Icons.science_outlined,
+              text:
+                  'Razorpay TEST MODE: no real money will be charged. Use '
+                  'Razorpay test cards or test UPI IDs only.',
+            )
+          else
+            const _PaymentNotice(
+              key: ValueKey('payment-unavailable'),
+              tone: AppCardTone.warning,
+              icon: Icons.block_rounded,
+              text:
+                  'Online payment is not available in this version of the '
+                  'app.',
+            ),
+          if (awaitingConfirmation) ...[
+            const SizedBox(height: 12),
+            _PaymentNotice(
+              key: const ValueKey('payment-pending'),
+              tone: AppCardTone.warning,
+              icon: Icons.hourglass_top_rounded,
+              text: purchase.isPending && purchase.notice != null
+                  ? purchase.notice!
+                  : 'A previous payment is still being confirmed. Please '
+                        'check its status before paying again.',
+            ),
+          ] else if (purchase.notice != null) ...[
+            const SizedBox(height: 12),
+            _PaymentNotice(
+              key: const ValueKey('payment-notice'),
+              tone: AppCardTone.surface,
+              icon: Icons.info_outline_rounded,
+              text: purchase.notice!,
+            ),
           ],
           if (purchase.error != null) SubscriptionErrorText(purchase.error!),
           const SizedBox(height: 20),
           AuthButton(
             label: option != null && isDemo
-                ? 'Pay ${formatRupees(option.priceRupees)} (Demo)'
+                ? 'Pay ${option.priceLabel} (Demo)'
+                : purchase.error != null
+                ? 'Retry Payment'
                 : 'Pay Now',
             loading: purchase.isProcessing,
-            onPressed: option == null
+            onPressed: option == null || (!isDemo && !isRazorpay)
                 ? null
                 : () => _pay(context, ref, option, gateway),
           ),
-          if (!isDemo) ...[
+          if (awaitingConfirmation) ...[
+            const SizedBox(height: 12),
+            AuthOutlinedButton(
+              label: 'Check Payment Status',
+              onPressed: purchase.isProcessing
+                  ? null
+                  : () => _checkStatus(context, ref, gateway),
+            ),
+          ],
+          if (isRazorpay) ...[
             const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -134,7 +203,7 @@ class PaymentScreen extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'Payments will be processed securely by Razorpay',
+                    'Payments are processed securely by Razorpay',
                     textAlign: TextAlign.center,
                     style: AppTextStyles.bodySmall,
                   ),
@@ -178,7 +247,7 @@ Future<bool> _confirmDemoPayment(
           const SizedBox(height: 8),
           SummaryRow(
             label: 'Amount',
-            value: formatRupees(option.priceRupees),
+            value: option.priceLabel,
             emphasize: true,
           ),
         ],
@@ -229,7 +298,7 @@ class _OrderSummaryCard extends StatelessWidget {
         ),
         SummaryRow(
           label: 'Amount',
-          value: formatRupees(option.priceRupees),
+          value: option.priceLabel,
           onDark: true,
           emphasize: true,
         ),
@@ -243,23 +312,47 @@ class _DemoModeNotice extends StatelessWidget {
   const _DemoModeNotice();
 
   @override
-  Widget build(BuildContext context) => AppCard(
+  Widget build(BuildContext context) => const _PaymentNotice(
     tone: AppCardTone.warning,
+    icon: Icons.info_outline_rounded,
+    text:
+        'Demo mode: payment is simulated on this device. No real money '
+        'will be deducted and no payment app will open.',
+  );
+}
+
+/// Icon + text notice card.
+class _PaymentNotice extends StatelessWidget {
+  const _PaymentNotice({
+    super.key,
+    required this.tone,
+    required this.icon,
+    required this.text,
+  });
+
+  final AppCardTone tone;
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+    tone: tone,
     radius: 16,
     padding: const EdgeInsets.all(12),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(
-          Icons.info_outline_rounded,
+        Icon(
+          icon,
           size: 18,
-          color: AppColors.warning,
+          color: tone == AppCardTone.warning
+              ? AppColors.warning
+              : AppColors.textSecondary,
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            'Demo mode: payment is simulated on this device. No real money '
-            'will be deducted and no payment app will open.',
+            text,
             style: AppTextStyles.bodySmall.copyWith(
               height: 1.4,
               color: AppColors.textPrimary,

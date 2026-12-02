@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/exceptions.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../data/local_subscription_repository.dart';
+import '../../data/payment_providers.dart';
+import '../../domain/payment_provider.dart';
 import '../../domain/user_subscription.dart';
 
 /// The signed-in account's saved subscription (active or not), or null.
@@ -17,16 +20,46 @@ class SubscriptionStatusController extends AsyncNotifier<UserSubscription?> {
   Future<UserSubscription?> build() async {
     final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));
     if (userId == null) return null;
-    // Splash and the router wait on this, so a stalled storage read must
-    // not hang the app: after the timeout it counts as "no subscription",
-    // which can only lead to Choose Plan.
-    return ref
-        .read(localSubscriptionRepositoryProvider)
-        .read(userId)
-        .timeout(_readTimeout, onTimeout: () => null);
+    switch (ref.watch(paymentProviderProvider)) {
+      case PaymentProvider.localDemo:
+        // Splash and the router wait on this, so a stalled storage read
+        // must not hang the app: after the timeout it counts as "no
+        // subscription", which can only lead to Choose Plan.
+        return ref
+            .read(localSubscriptionRepositoryProvider)
+            .read(userId)
+            .timeout(_readTimeout, onTimeout: () => null);
+      case PaymentProvider.razorpayTest:
+        // Razorpay: the BACKEND's `is_active` is the only source of truth
+        // (device-saved demo records are ignored). Reconciles a pending
+        // order first. An unreachable server counts as "no subscription" —
+        // that can only lead to Choose Plan, never past it. A 401 clears
+        // the session (the router then returns to Login).
+        try {
+          return await ref
+              .read(razorpaySubscriptionReconcilerProvider)
+              .load(userId)
+              .timeout(_serverTimeout);
+        } on UnauthorizedException catch (e) {
+          if (e.statusCode == 401) {
+            // Not awaited here: clearing the session rebuilds this provider,
+            // and awaiting that inside its own build would leave callers of
+            // `.future` (Splash, the plan prompt) waiting forever. Finish
+            // this build with "no subscription" first.
+            final session = ref.read(authSessionProvider.notifier);
+            scheduleMicrotask(() => session.expireSession().ignore());
+          }
+          return null;
+        } catch (_) {
+          return null;
+        }
+      case PaymentProvider.unavailable:
+        return null;
+    }
   }
 
   static const _readTimeout = Duration(seconds: 5);
+  static const _serverTimeout = Duration(seconds: 15);
 
   /// Shows a just-saved subscription without re-reading storage.
   void replace(UserSubscription subscription) =>

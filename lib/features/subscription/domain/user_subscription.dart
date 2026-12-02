@@ -4,6 +4,11 @@ import 'plan_checkout.dart';
 /// simulated on this device, never charged, never server-verified.
 const String localDemoPaymentSource = 'local_demo';
 
+/// `source` of a subscription the backend reports through
+/// `GET /subscriptions/current` (Razorpay TEST MODE). Never created on the
+/// device.
+const String razorpayTestPaymentSource = 'razorpay_test';
+
 enum SubscriptionPaymentStatus { success, failed }
 
 /// The status stored with the record. Expiry is NOT written back to storage:
@@ -13,10 +18,16 @@ enum SubscriptionStatus { active, expired, cancelled }
 
 /// One account's subscription.
 ///
-/// Today it is created only by the local demo payment and saved on this
-/// device (see `LocalSubscriptionRepository`), so it is NOT a secure,
-/// server-verified entitlement and does not sync between devices. The same
-/// model is meant to hold a Razorpay/backend subscription later.
+/// Two kinds:
+///  * LOCAL DEMO ([localDemoPaymentSource]): created on this device and
+///    saved by `LocalSubscriptionRepository`. Every field is set and
+///    "active" is derived from [expiresAt].
+///  * SERVER ([razorpayTestPaymentSource]): from `GET /subscriptions/
+///    current`. [serverIsActive] is the backend's `is_active` and is the
+///    ONLY thing that decides whether it is active. The shape of the
+///    backend's subscription object is not known yet, so every detail
+///    (plan name, dates, member limit, transaction ID) is optional and is
+///    shown only when the backend actually sent it.
 class UserSubscription {
   const UserSubscription({
     required this.userId,
@@ -31,9 +42,10 @@ class UserSubscription {
     required this.paymentStatus,
     required this.status,
     required this.source,
+    this.serverIsActive,
   });
 
-  /// A subscription that starts when the payment was confirmed:
+  /// A demo subscription that starts when the payment was confirmed:
   /// `expiresAt = confirmedAt + durationDays`, both in UTC.
   factory UserSubscription.activate({
     required int userId,
@@ -45,7 +57,7 @@ class UserSubscription {
     final startedAt = confirmedAt.toUtc();
     return UserSubscription(
       userId: userId,
-      planId: plan.id,
+      planId: '${plan.planId}',
       planName: plan.name,
       amountPaise: plan.amountPaise,
       durationDays: plan.durationDays,
@@ -59,7 +71,8 @@ class UserSubscription {
     );
   }
 
-  /// Throws [FormatException] for a malformed or incomplete record.
+  /// A record saved on this device (local demo). Throws [FormatException]
+  /// for a malformed or incomplete record.
   factory UserSubscription.fromJson(Map<String, dynamic> json) {
     T field<T>(String key) {
       final value = json[key];
@@ -93,46 +106,86 @@ class UserSubscription {
 
   /// The authenticated account's server ID ([AuthUser.id]).
   final int userId;
-  final String planId;
-  final String planName;
-  final int amountPaise;
-  final int durationDays;
-  final int totalUsers;
+  final String? planId;
+  final String? planName;
+  final int? amountPaise;
+  final int? durationDays;
+  final int? totalUsers;
 
-  /// `DEMO-…` for the local demo payment.
-  final String transactionId;
+  /// `DEMO-…` for the local demo payment; the backend's payment ID when it
+  /// reports one.
+  final String? transactionId;
 
   /// UTC.
-  final DateTime startedAt;
+  final DateTime? startedAt;
 
-  /// UTC. The subscription is expired from this instant on.
-  final DateTime expiresAt;
+  /// UTC. A demo subscription is expired from this instant on.
+  final DateTime? expiresAt;
   final SubscriptionPaymentStatus paymentStatus;
 
   /// As saved; use [statusAt] for the current status.
   final SubscriptionStatus status;
 
-  /// [localDemoPaymentSource] for now.
+  /// [localDemoPaymentSource] or [razorpayTestPaymentSource].
   final String source;
+
+  /// The backend's `is_active` (server records only; null for the demo).
+  final bool? serverIsActive;
 
   bool get isLocalDemo => source == localDemoPaymentSource;
 
-  /// Whole rupees (all plan prices are whole).
-  int get amountRupees => amountPaise ~/ 100;
+  bool get isRazorpayTest => source == razorpayTestPaymentSource;
 
   /// [status], except that an active record past [expiresAt] is `expired`.
-  SubscriptionStatus statusAt(DateTime now) =>
-      status == SubscriptionStatus.active && !now.toUtc().isBefore(expiresAt)
-      ? SubscriptionStatus.expired
-      : status;
+  /// A server record follows [serverIsActive] only.
+  SubscriptionStatus statusAt(DateTime now) {
+    final server = serverIsActive;
+    if (server != null) {
+      return server ? SubscriptionStatus.active : SubscriptionStatus.expired;
+    }
+    final expiry = expiresAt;
+    return status == SubscriptionStatus.active &&
+            (expiry == null || !now.toUtc().isBefore(expiry))
+        ? SubscriptionStatus.expired
+        : status;
+  }
 
-  /// Active only if it belongs to [userId], the payment succeeded, and
-  /// [now] is before [expiresAt] (`now >= expiresAt` is expired).
-  bool isActiveFor(int userId, DateTime now) =>
-      this.userId == userId &&
-      paymentStatus == SubscriptionPaymentStatus.success &&
-      statusAt(now) == SubscriptionStatus.active;
+  /// Active only if it belongs to [userId] and:
+  ///  * server record: the backend said `is_active: true`;
+  ///  * demo record: the payment succeeded and [now] is before [expiresAt].
+  bool isActiveFor(int userId, DateTime now) {
+    if (this.userId != userId) return false;
+    final server = serverIsActive;
+    if (server != null) return server;
+    return paymentStatus == SubscriptionPaymentStatus.success &&
+        statusAt(now) == SubscriptionStatus.active;
+  }
 
+  /// A copy whose missing details are filled from [plan] — used right after
+  /// a purchase, when the app knows which plan was just paid for but the
+  /// backend's subscription object did not say. [transactionId] (the
+  /// Razorpay payment ID from checkout, in memory only) is used only when
+  /// the backend reported none.
+  UserSubscription withPlanDetails(
+    CheckoutPlan plan, {
+    String? transactionId,
+  }) => UserSubscription(
+    userId: userId,
+    planId: planId ?? '${plan.planId}',
+    planName: planName ?? plan.name,
+    amountPaise: amountPaise ?? plan.amountPaise,
+    durationDays: durationDays ?? plan.durationDays,
+    totalUsers: totalUsers ?? plan.totalUsers,
+    transactionId: this.transactionId ?? transactionId,
+    startedAt: startedAt,
+    expiresAt: expiresAt,
+    paymentStatus: paymentStatus,
+    status: status,
+    source: source,
+    serverIsActive: serverIsActive,
+  );
+
+  /// Only demo records are saved; every field is set for them.
   Map<String, dynamic> toJson() => {
     'user_id': userId,
     'plan_id': planId,
@@ -141,8 +194,8 @@ class UserSubscription {
     'duration_days': durationDays,
     'total_users': totalUsers,
     'transaction_id': transactionId,
-    'started_at': startedAt.toUtc().toIso8601String(),
-    'expires_at': expiresAt.toUtc().toIso8601String(),
+    'started_at': startedAt?.toUtc().toIso8601String(),
+    'expires_at': expiresAt?.toUtc().toIso8601String(),
     'payment_status': paymentStatus.name,
     'status': status.name,
     'source': source,
