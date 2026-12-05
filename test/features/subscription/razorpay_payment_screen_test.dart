@@ -31,7 +31,7 @@ late FakeCheckoutLauncher launcher;
 late FakeLocalStore store;
 
 Widget _app({
-  PaymentProvider provider = PaymentProvider.razorpayTest,
+  PaymentProvider provider = PaymentProvider.razorpay,
   String initial = RoutePaths.securityPayment,
   FakeLocalStore? localStore,
   void Function(FakeSubscriptionPaymentRemote remote)? backend,

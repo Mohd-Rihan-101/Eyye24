@@ -8,7 +8,7 @@ Every item was verified in source or config unless it is marked [D] (from docs) 
 ## 1. Repository / process
 | # | Sev | Issue |
 |---|---|---|
-| 1.1 | High | **A large uncommitted change set.** The Razorpay integration (now wired to the verified endpoints, 2026-12-01) is on branch `feature/razorpay-integration` but still uncommitted. It passes the full test suite. Commit it after manual device testing. |
+| 1.1 | Medium | **Uncommitted live-payment work.** The Razorpay test integration is merged (PR #1). Live payments for production builds are on branch `feature/razorpay-live`, uncommitted. They pass the full test suite (1460 passed) but have not been run with a live key. Commit after the first live test. |
 | 1.6 | Resolved | **Unrelated formatting changes (2026-12-01).** A repo-wide `dart format` had reformatted ~83 unrelated files. All were checked to differ from HEAD only in whitespace or optional trailing commas, and were restored from git. `app_router.dart` was fixed by hand, keeping the developer's changes. Format only the files you edit. |
 | 1.2 | Medium | **README is outdated.** It says location is "a placeholder… live tracking is not implemented" and that payments have "no payment SDK". Both are now false. It also omits the `EYYE24_LOCATION_API`, `EYYE24_DEVICE_LIST_API` and Razorpay flags. |
 | 1.3 | Low | **Stale code comments that contradict the code:** `location_tracking_controller.dart` header ("No offline queue (Phase 2)"); `home_screen.dart` ("SOS has no backend yet"); `location_settings_screen.dart` ("Real location tracking is not built yet"); `notification_history_remote_data_source.dart` / `notification_providers.dart` ("SOS is out of scope"); `sos_live_screen.dart` ("no location source yet"); `FCM_BACKEND_CONTRACT.md §1.7` says SOS was never sent live, while README says it was live-verified. |
@@ -23,12 +23,13 @@ Every item was verified in source or config unless it is marked [D] (from docs) 
 | 2.3 | Medium | **Special Ring** uses sample data. **Lost Phone** Ring/Track are disabled. No device-action APIs exist. |
 | 2.4 | Medium | **Safety Reminder** is in memory only: lost on restart, never scheduled. The safety-check API client has no UI. |
 | 2.5 | Medium | **Call/WhatsApp** cannot place a call: there is no `url_launcher`, so the UI copies the number. |
-| 2.6 | Medium | **Subscription:** plans now come from `GET /plans` and Razorpay test checkout uses the verified endpoints (behind `EYYE24_RAZORPAY_TEST`). Still open: the verify-payment success body, the payment status values after `pending`, and the active `subscription` object shape are **unknown**, and these are parsed only in `domain/payment_backend_contract.dart`. No end-to-end device payment has been run. The default build still uses the on-device demo subscription. |
+| 2.6 | Medium | **Subscription:** plans come from `GET /plans`. Production builds pay only through Razorpay (test or live key from the backend); the demo is unreachable there. The `/subscriptions/current` shape and the create-order 409 are confirmed and handled. Still open: the verify-payment success body and the payment status values after `pending` are **unknown**, parsed only in `domain/payment_backend_contract.dart`. Development builds without `EYYE24_RAZORPAY_TEST` still use the labelled on-device demo. |
 | 2.7 | Medium | **Notification inbox** stays empty: the backend creates no records. Acknowledge (API 9) has no caller. Preferences sync is behind a flag. |
 | 2.8 | Low | **Feedback** is stored locally and never sent. **Legal pages** are outlines. |
 | 2.9 | Low | **Screen Time** has no backend. The iOS implementation is not in Xcode. No limit notifications on Android. |
 | 2.10 | Resolved | The dead `/security/payment-success` route and screen, `PaymentRepository`, `payment_ui_preview.dart`, the `payNow` path and the old `PlanType`/`BillingCycle` models were removed on 2026-12-01, after the WIP snapshot commit (see `RAZORPAY_AUDIT.md §7`). |
 | 2.11 | Medium | **Razorpay pending orders.** After a cancel or failure, the order is kept and reused (after a status check) only for the same plan. Choosing a different plan creates a new backend order and pending subscription; the old one is left to the backend. Whether the backend cleans up abandoned orders is unknown. |
+| 2.12 | Resolved | **Fixed 2026-12-05: free demo plans in production.** Before this change, a production build **without** `EYYE24_RAZORPAY_TEST` silently selected the on-device demo gateway, so a plan could be "bought" for free and saved on the phone as active. Now production never selects the demo (resolver, gateway provider and status provider each guard it; tested in `razorpay_live_mode_test.dart`). |
 
 ## 3. Architecture issues
 | # | Sev | Issue |
@@ -44,7 +45,7 @@ Every item was verified in source or config unless it is marked [D] (from docs) 
 ## 4. Security concerns
 | # | Sev | Issue |
 |---|---|---|
-| 4.1 | Medium | **Razorpay via `--dart-define` in store builds** would breach Play Billing / Apple IAP rules for digital subscriptions [D]. It is test-only, and production `APP_ENV` disables it. Keep it out of store builds. |
+| 4.1 | **High (release decision)** | **Google Play Billing / Apple IAP.** Production builds now take Razorpay payments (live when the backend returns `rzp_live_`). Google Play requires Google Play Billing for digital in-app purchases unless an exception applies or the app joins the India alternative / user-choice billing programme. Apple IAP rules apply similarly. The client must decide before the production .aab is published. See `RAZORPAY_TEST_INTEGRATION.md` "Distribution rules". |
 | 4.2 | Low | Firebase client config (`google-services.json`, `firebase_options.dart`) is committed on purpose. Restrict the API keys in Google Cloud Console by package + SHA-1 (README). The Maps key is correctly kept out of git (`android/local.properties`, git-ignored). |
 | 4.3 | Low | There is no refresh token, and the token lifetime is unknown. If tokens never expire server-side, a stolen token stays valid until logout. [A: backend policy] |
 | 4.4 | Info | Good practice already in place: no bodies or headers logged; tokens in Keystore/Keychain; mock GPS rejected in release; per-user scoping of all local data and of the location queue; queue purged on Stop/logout; device delete before logout; release signing never falls back to the debug key. |

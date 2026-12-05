@@ -93,7 +93,7 @@ void main() {
     () {
       test('is not the demo and labels subscriptions razorpay_test', () {
         expect(gateway.isDemo, isFalse);
-        expect(gateway.source, razorpayTestPaymentSource);
+        expect(gateway.source, razorpayPaymentSource);
       });
 
       test('Trial: plan id 1 -> checkout with the server key, paise amount '
@@ -118,7 +118,7 @@ void main() {
 
         expect(result, isA<PaymentConfirmed>());
         final confirmed = result as PaymentConfirmed;
-        expect(confirmed.subscription!.source, razorpayTestPaymentSource);
+        expect(confirmed.subscription!.source, razorpayPaymentSource);
         expect(confirmed.subscription!.serverIsActive, isTrue);
         expect(
           confirmed.subscription!.expiresAt,
@@ -668,7 +668,7 @@ void main() {
     late ProviderContainer container;
 
     ProviderContainer make({
-      PaymentProvider provider = PaymentProvider.razorpayTest,
+      PaymentProvider provider = PaymentProvider.razorpay,
       List overrides = const [],
     }) {
       container = ProviderContainer(
@@ -755,7 +755,7 @@ void main() {
 
       expect(outcome, PlanPurchaseOutcome.activated);
       final status = container.read(subscriptionStatusProvider).value!;
-      expect(status.source, razorpayTestPaymentSource);
+      expect(status.source, razorpayPaymentSource);
       expect(status.transactionId, testPaymentId);
       expect(
         store.values.containsKey(LocalSubscriptionRepository.keyFor(_userId)),
@@ -901,7 +901,7 @@ class _FixedGateway implements PlanPaymentGateway {
   final PaymentResult result;
 
   @override
-  String get source => razorpayTestPaymentSource;
+  String get source => razorpayPaymentSource;
 
   @override
   bool get isDemo => false;

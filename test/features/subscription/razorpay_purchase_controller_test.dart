@@ -31,7 +31,7 @@ class _ScriptedRazorpayGateway implements PlanPaymentGateway {
   int calls = 0;
 
   @override
-  String get source => razorpayTestPaymentSource;
+  String get source => razorpayPaymentSource;
 
   @override
   bool get isDemo => false;
@@ -65,7 +65,7 @@ ProviderContainer _container({PlanPaymentGateway? gateway}) {
     overrides: [
       localStoreProvider.overrideWithValue(store),
       subscriptionClockProvider.overrideWithValue(() => _now),
-      paymentProviderProvider.overrideWithValue(PaymentProvider.razorpayTest),
+      paymentProviderProvider.overrideWithValue(PaymentProvider.razorpay),
       subscriptionPaymentRemoteDataSourceProvider.overrideWithValue(remote),
       if (gateway != null)
         planPaymentGatewayProvider.overrideWithValue(gateway),
@@ -120,7 +120,7 @@ void main() {
       expect(outcome, PlanPurchaseOutcome.activated);
       final sub = c.read(subscriptionStatusProvider).value!;
       expect(sub.transactionId, 'pay_SERVER1');
-      expect(sub.isRazorpayTest, isTrue);
+      expect(sub.isRazorpay, isTrue);
       // Nothing device-made: the local subscription store stays empty.
       expect(
         store.values.keys.where((k) => !k.contains('pending_razorpay')),

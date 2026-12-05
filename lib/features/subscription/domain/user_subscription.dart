@@ -5,9 +5,9 @@ import 'plan_checkout.dart';
 const String localDemoPaymentSource = 'local_demo';
 
 /// `source` of a subscription the backend reports through
-/// `GET /subscriptions/current` (Razorpay TEST MODE). Never created on the
-/// device.
-const String razorpayTestPaymentSource = 'razorpay_test';
+/// `GET /subscriptions/current` (paid through Razorpay, test or live). Never
+/// created or saved on the device.
+const String razorpayPaymentSource = 'razorpay';
 
 enum SubscriptionPaymentStatus { success, failed }
 
@@ -22,7 +22,7 @@ enum SubscriptionStatus { active, expired, cancelled }
 ///  * LOCAL DEMO ([localDemoPaymentSource]): created on this device and
 ///    saved by `LocalSubscriptionRepository`. Every field is set and
 ///    "active" is derived from [expiresAt].
-///  * SERVER ([razorpayTestPaymentSource]): from `GET /subscriptions/
+///  * SERVER ([razorpayPaymentSource]): from `GET /subscriptions/
 ///    current`. [serverIsActive] is the backend's `is_active` and is the
 ///    ONLY thing that decides whether it is active. The shape of the
 ///    backend's subscription object is not known yet, so every detail
@@ -126,7 +126,7 @@ class UserSubscription {
   /// As saved; use [statusAt] for the current status.
   final SubscriptionStatus status;
 
-  /// [localDemoPaymentSource] or [razorpayTestPaymentSource].
+  /// [localDemoPaymentSource] or [razorpayPaymentSource].
   final String source;
 
   /// The backend's `is_active` (server records only; null for the demo).
@@ -134,7 +134,7 @@ class UserSubscription {
 
   bool get isLocalDemo => source == localDemoPaymentSource;
 
-  bool get isRazorpayTest => source == razorpayTestPaymentSource;
+  bool get isRazorpay => source == razorpayPaymentSource;
 
   /// [status], except that an active record past [expiresAt] is `expired`.
   /// A server record follows [serverIsActive] only.

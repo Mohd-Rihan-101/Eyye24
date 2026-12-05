@@ -11,18 +11,21 @@ import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
 import '../../data/local_subscription_repository.dart';
 import '../../domain/plan_option.dart';
+import '../providers/plan_purchase_controller.dart';
 import '../providers/subscription_status_provider.dart';
 import '../utils/subscription_dates.dart';
 import '../widgets/subscription_widgets.dart';
 
-/// Payment Success for a Razorpay TEST MODE payment.
+/// Payment Success for a Razorpay payment (test or live key).
 ///
-/// Shows only what the BACKEND reported after verifying the payment — the
-/// subscription in [subscriptionStatusProvider] with source
-/// `razorpay_test`: plan, member limit, start, expiry and the server's
-/// transaction ID. If no such active subscription is present it shows no
-/// success at all. Back and "Continue to Home" both go Home (never back
-/// into Payment).
+/// Shows only what the BACKEND reported — the active subscription in
+/// [subscriptionStatusProvider] (`is_active: true`): plan, member limit,
+/// start, expiry and the transaction ID. If no such active subscription is
+/// present it shows no success at all. The "TEST MODE" badge and the "no
+/// real money" texts appear only when the payment used a `rzp_test_` key
+/// ([PlanPurchaseState.lastPaymentWasTest]); nothing test-related for a
+/// live key. Back and "Continue to Home" both go Home (never back into
+/// Payment).
 class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
   const ConfirmedPaymentSuccessScreen({super.key});
 
@@ -31,10 +34,11 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
     final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));
     final subscription = ref.watch(subscriptionStatusProvider).value;
     final now = ref.read(subscriptionClockProvider)();
+    final isTest = ref.watch(planPurchaseProvider).lastPaymentWasTest;
     final confirmed =
         userId != null &&
             subscription != null &&
-            subscription.isRazorpayTest &&
+            subscription.isRazorpay &&
             subscription.isActiveFor(userId, now)
         ? subscription
         : null;
@@ -63,10 +67,15 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             const Center(child: _SuccessMark()),
             const SizedBox(height: 20),
-            const Center(
-              child: AppBadge(label: 'TEST MODE', color: AppColors.warningSoft),
-            ),
-            const SizedBox(height: 10),
+            if (isTest) ...[
+              const Center(
+                child: AppBadge(
+                  label: 'TEST MODE',
+                  color: AppColors.warningSoft,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             const Center(
               child: Text(
                 'Payment Successful',
@@ -81,8 +90,10 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
             const SizedBox(height: 6),
             Center(
               child: Text(
-                'Your plan is active. This was a Razorpay test-mode payment — '
-                'no real money was charged.',
+                isTest
+                    ? 'Your plan is active. This was a Razorpay test-mode '
+                          'payment — no real money was charged.'
+                    : 'Your plan is active. Thank you for your payment.',
                 textAlign: TextAlign.center,
                 style: AppTextStyles.bodySmall.copyWith(height: 1.4),
               ),
@@ -121,7 +132,7 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
                       ),
                     if (confirmed.amountPaise case final paise?)
                       SummaryRow(
-                        label: 'Amount (test)',
+                        label: isTest ? 'Amount (test)' : 'Amount',
                         value: formatPaise(paise),
                         emphasize: true,
                       ),

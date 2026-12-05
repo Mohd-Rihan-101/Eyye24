@@ -8,7 +8,11 @@ sealed class PaymentResult {
 }
 
 final class PaymentConfirmed extends PaymentResult {
-  const PaymentConfirmed({required this.transactionId, this.subscription});
+  const PaymentConfirmed({
+    required this.transactionId,
+    this.subscription,
+    this.isTestMode = false,
+  });
 
   /// The verified transaction/payment ID returned by the backend.
   final String transactionId;
@@ -18,6 +22,10 @@ final class PaymentConfirmed extends PaymentResult {
   /// gateways (Razorpay); null for the local demo, whose subscription is
   /// created on the device.
   final UserSubscription? subscription;
+
+  /// Paid with a Razorpay TEST key (`rzp_test_`): no real money moved, and
+  /// the success screen says so. False for a live key.
+  final bool isTestMode;
 }
 
 /// The payment may have gone through but the backend has not confirmed it
@@ -43,4 +51,12 @@ final class PaymentCancelled extends PaymentResult {
 /// kept for reconciliation after the user signs in again.
 final class PaymentUnauthorized extends PaymentResult {
   const PaymentUnauthorized();
+}
+
+/// `POST /create-order` answered 409 "An active subscription already
+/// exists." (e.g. the plan was bought on the website or another device). No
+/// order was created and nothing is retried; the caller re-reads
+/// `GET /subscriptions/current` instead of showing an error.
+final class PaymentAlreadyActive extends PaymentResult {
+  const PaymentAlreadyActive();
 }

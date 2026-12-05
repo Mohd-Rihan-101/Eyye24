@@ -22,6 +22,9 @@ class SubscriptionStatusController extends AsyncNotifier<UserSubscription?> {
     if (userId == null) return null;
     switch (ref.watch(paymentProviderProvider)) {
       case PaymentProvider.localDemo:
+        // Never in production: a device-saved demo record must not count
+        // as a plan there (only the backend's `is_active` does).
+        if (ref.watch(isProductionBuildProvider)) return null;
         // Splash and the router wait on this, so a stalled storage read
         // must not hang the app: after the timeout it counts as "no
         // subscription", which can only lead to Choose Plan.
@@ -29,7 +32,7 @@ class SubscriptionStatusController extends AsyncNotifier<UserSubscription?> {
             .read(localSubscriptionRepositoryProvider)
             .read(userId)
             .timeout(_readTimeout, onTimeout: () => null);
-      case PaymentProvider.razorpayTest:
+      case PaymentProvider.razorpay:
         // Razorpay: the BACKEND's `is_active` is the only source of truth
         // (device-saved demo records are ignored). Reconciles a pending
         // order first. An unreachable server counts as "no subscription" —
