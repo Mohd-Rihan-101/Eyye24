@@ -36,6 +36,7 @@ import '../../features/location/presentation/screens/family_map_screen.dart';
 import '../../features/location/presentation/screens/tracking_mode_screen.dart';
 import '../../features/lost_phone/presentation/screens/lost_phone_screen.dart';
 import '../../features/notifications/presentation/screens/notification_center_screen.dart';
+import '../../features/profile/presentation/screens/delete_account_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/safety_reminder/presentation/screens/safety_reminder_screen.dart';
@@ -291,6 +292,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.profileEdit,
         builder: (context, state) => const EditProfileScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.profileDeleteAccount,
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: RoutePaths.settings,

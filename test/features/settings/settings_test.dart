@@ -17,8 +17,10 @@ import 'package:eyye24_app/features/family/presentation/providers/demo_family_co
 import 'package:eyye24_app/features/location/presentation/providers/location_consent_controller.dart';
 import 'package:eyye24_app/features/location/presentation/providers/tracking_mode_controller.dart';
 import 'package:eyye24_app/features/profile/presentation/providers/profile_providers.dart';
+import 'package:eyye24_app/features/profile/presentation/screens/delete_account_screen.dart';
 import 'package:eyye24_app/features/profile/presentation/screens/edit_profile_screen.dart';
 import 'package:eyye24_app/features/profile/presentation/screens/profile_screen.dart';
+import 'package:eyye24_app/features/profile/presentation/widgets/delete_account_widgets.dart';
 import 'package:eyye24_app/features/settings/domain/legal_document.dart';
 import 'package:eyye24_app/features/settings/presentation/providers/app_preferences_controller.dart';
 import 'package:eyye24_app/features/settings/presentation/providers/feedback_controller.dart';
@@ -59,6 +61,10 @@ Widget _app({String initial = RoutePaths.settings, bool demoMode = true}) {
     routes: [
       route(RoutePaths.profile, () => const ProfileScreen()),
       route(RoutePaths.profileEdit, () => const EditProfileScreen()),
+      route(
+        RoutePaths.profileDeleteAccount,
+        () => const DeleteAccountScreen(),
+      ),
       route(RoutePaths.settings, () => const SettingsScreen()),
       route(
         RoutePaths.settingsNotifications,
@@ -221,6 +227,7 @@ void main() {
         RoutePaths.settingsFeedback,
         RoutePaths.settingsAbout,
         RoutePaths.profileEdit,
+        RoutePaths.profileDeleteAccount,
       ]) {
         await tester.pumpWidget(_app(initial: initial));
         await tester.pumpAndSettle();
@@ -520,6 +527,125 @@ void main() {
 
       expect(authLocal.token, isNull);
       expect(find.text('LOGIN STUB'), findsOneWidget);
+    });
+  });
+
+  group('Delete Account', () {
+    const confirmTitle = 'Are you sure you want to delete your account?';
+
+    Finder continueButton() => find.widgetWithText(ElevatedButton, 'Continue');
+
+    Future<void> openDeleteAccount(WidgetTester tester, String initial) async {
+      await _start(tester, _app(initial: initial));
+      await _tap(tester, find.text('Delete Account'));
+    }
+
+    void expectSessionUntouched(WidgetTester tester) {
+      expect(authRemote.logoutCallCount, 0);
+      expect(authLocal.token, 'stored-token');
+      expect(
+        _container(tester).read(authSessionProvider).status,
+        AuthSessionStatus.authenticated,
+      );
+      expect(find.text('LOGIN STUB'), findsNothing);
+    }
+
+    for (final initial in [RoutePaths.profile, RoutePaths.settings]) {
+      testWidgets('from $initial, the row opens the information screen', (
+        tester,
+      ) async {
+        await _start(tester, _app(initial: initial));
+        expect(
+          find.text('Permanently delete your account and associated data.'),
+          findsOneWidget,
+        );
+        expect(find.text('Log Out'), findsOneWidget);
+
+        await _tap(tester, find.text('Delete Account'));
+
+        expect(find.byType(DeleteAccountScreen), findsOneWidget);
+        expect(find.textContaining('subject to applicable'), findsOneWidget);
+        for (final (_, label) in DeleteAccountScreen.affectedData) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(
+          find.text(
+            'This action may be permanent and cannot be undone once '
+            'deletion is completed.',
+          ),
+          findsOneWidget,
+        );
+        expect(continueButton(), findsOneWidget);
+      });
+
+      testWidgets('from $initial, Cancel returns to the previous screen', (
+        tester,
+      ) async {
+        await openDeleteAccount(tester, initial);
+
+        await _tap(tester, find.widgetWithText(OutlinedButton, 'Cancel'));
+
+        expect(find.byType(DeleteAccountScreen), findsNothing);
+        expect(find.text('Log Out'), findsOneWidget);
+        expectSessionUntouched(tester);
+      });
+    }
+
+    testWidgets('Continue asks for confirmation; Cancel closes it and does '
+        'nothing', (tester) async {
+      await openDeleteAccount(tester, RoutePaths.profile);
+
+      await _tap(tester, continueButton());
+      expect(find.text(confirmTitle), findsOneWidget);
+      expect(
+        find.textContaining('understand the consequences'),
+        findsOneWidget,
+      );
+
+      await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+
+      expect(find.text(confirmTitle), findsNothing);
+      expect(find.byType(DeleteAccountScreen), findsOneWidget);
+      expect(find.text(accountDeletionUnavailableMessage), findsNothing);
+      expectSessionUntouched(tester);
+    });
+
+    testWidgets('Confirm Delete Account deletes nothing, keeps the user '
+        'signed in and says it is not available yet', (tester) async {
+      await openDeleteAccount(tester, RoutePaths.settings);
+
+      await _tap(tester, continueButton());
+      await _tap(tester, find.text('Confirm Delete Account'));
+
+      expect(find.text(confirmTitle), findsNothing);
+      expect(find.text(accountDeletionUnavailableMessage), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('deleted|successful', caseSensitive: false)),
+        findsNothing,
+      );
+      expect(find.byType(DeleteAccountScreen), findsOneWidget);
+      expectSessionUntouched(tester);
+      expect(
+        _container(tester).read(authSessionProvider).user,
+        testAuthUserComplete,
+      );
+    });
+
+    testWidgets('the confirmation fits a small screen with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 560);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(_app(initial: RoutePaths.profileDeleteAccount));
+      await tester.pumpAndSettle();
+
+      await _tap(tester, continueButton());
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Confirm Delete Account'), findsOneWidget);
     });
   });
 

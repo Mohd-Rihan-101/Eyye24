@@ -9,6 +9,7 @@ import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/demo_badge.dart';
 import '../../../../core/widgets/settings_tile.dart';
+import '../../../profile/presentation/widgets/delete_account_widgets.dart';
 import '../../../profile/presentation/widgets/logout_action.dart';
 import '../../domain/legal_document.dart';
 import '../providers/demo_data.dart';
@@ -130,6 +131,7 @@ class SettingsScreen extends ConsumerWidget {
                 destructive: true,
                 onTap: () => confirmAndLogout(context, ref),
               ),
+              const DeleteAccountTile(),
             ],
           ),
         ],

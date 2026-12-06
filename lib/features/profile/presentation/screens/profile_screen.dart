@@ -11,6 +11,7 @@ import '../../../../core/widgets/settings_tile.dart';
 import '../../../auth/domain/auth_user.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../domain/profile_update.dart';
+import '../widgets/delete_account_widgets.dart';
 import '../widgets/logout_action.dart';
 
 /// Profile tab: the signed-in user's saved profile (from `GET /me`, held by
@@ -84,6 +85,7 @@ class ProfileScreen extends ConsumerWidget {
                 destructive: true,
                 onTap: () => confirmAndLogout(context, ref),
               ),
+              const DeleteAccountTile(),
             ],
           ),
         ],
