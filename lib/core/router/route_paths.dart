@@ -105,6 +105,10 @@ abstract final class RoutePaths {
 
   /// Profile tab drill-ins. Pushed on top of the shell.
   static const String profileEdit = '/profile/edit';
+
+  /// Delete Account information + confirmation. UI only until the backend
+  /// provides an account-deletion API.
+  static const String profileDeleteAccount = '/profile/delete-account';
   static const String settings = '/settings';
   static const String settingsNotifications = '/settings/notifications';
   static const String settingsLocation = '/settings/location';
