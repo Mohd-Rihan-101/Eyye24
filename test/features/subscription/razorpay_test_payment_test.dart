@@ -425,9 +425,9 @@ void main() {
       );
     });
 
-    test('validateTestOrder: non-INR and non-order_ IDs refused', () {
+    test('validateRazorpayOrder: non-INR and non-order_ IDs refused', () {
       expect(
-        validateTestOrder(
+        validateRazorpayOrder(
           const RazorpayOrder(
             orderId: 'order_1',
             keyId: 'rzp_test_a',
@@ -439,7 +439,7 @@ void main() {
         isNotNull,
       );
       expect(
-        validateTestOrder(
+        validateRazorpayOrder(
           const RazorpayOrder(
             orderId: 'fake',
             keyId: 'rzp_test_a',
@@ -462,7 +462,7 @@ void main() {
       );
       final sub = _serverSub(_trial);
       expect(sub.isActiveFor(_userId, _now), isTrue);
-      expect(sub.isRazorpayTest, isTrue);
+      expect(sub.isRazorpay, isTrue);
     });
   });
 
@@ -484,18 +484,19 @@ void main() {
           isProduction: false,
           isSupportedPlatform: true,
         ),
-        PaymentProvider.razorpayTest,
+        PaymentProvider.razorpay,
       );
     });
-    test('requested in production -> unavailable (never demo, never live)', () {
-      expect(
-        resolvePaymentProvider(
-          razorpayTestRequested: true,
-          isProduction: true,
-          isSupportedPlatform: true,
-        ),
-        PaymentProvider.unavailable,
+    // CHANGED 2026-12-05 (live payments): production -> Razorpay, never
+    // the demo. Which keys it may use is tested in razorpay_live_mode_test.
+    test('requested in production -> Razorpay (never demo)', () {
+      final provider = resolvePaymentProvider(
+        razorpayTestRequested: true,
+        isProduction: true,
+        isSupportedPlatform: true,
       );
+      expect(provider, PaymentProvider.razorpay);
+      expect(provider, isNot(PaymentProvider.localDemo));
     });
     test('requested on unsupported platform -> unavailable', () {
       expect(

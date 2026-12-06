@@ -19,17 +19,19 @@ import '../widgets/subscription_widgets.dart';
 ///
 /// Pay goes through [PlanPurchaseController] and the configured
 /// [PlanPaymentGateway]:
-///  * LOCAL DEMO (default): the button and a notice say "Demo", a
-///    confirmation dialog states that no real money will be deducted, and
-///    nothing external is ever opened.
-///  * RAZORPAY TEST MODE (`EYYE24_RAZORPAY_TEST=true`): Pay Now asks the
-///    backend for an order and opens Razorpay Standard Checkout, which
-///    shows its own payment methods (so there is no method list here).
-///    Only a backend-verified, backend-active subscription leads to
-///    Payment Success; a failure offers Retry, a cancel stays here, and an
-///    unconfirmed payment offers "Check Payment Status".
-///  * UNAVAILABLE (Razorpay requested where it is not allowed): Pay is
-///    disabled with a notice.
+///  * LOCAL DEMO (development builds without `EYYE24_RAZORPAY_TEST`; never
+///    in production): the button and a notice say "Demo", a confirmation
+///    dialog states that no real money will be deducted, and nothing
+///    external is ever opened.
+///  * RAZORPAY (`EYYE24_RAZORPAY_TEST=true` in development; always in
+///    production): Pay Now asks the backend for an order and opens Razorpay
+///    Standard Checkout with the backend's key. The "TEST MODE" notice is
+///    shown only for a `rzp_test_` key (always outside production); nothing
+///    test-related for a live key. Only a backend-verified, backend-active
+///    subscription leads to Payment Success; a failure offers Retry, a
+///    cancel stays here, an unconfirmed payment offers "Check Payment
+///    Status", and a 409 (plan already active) shows a calm notice.
+///  * UNAVAILABLE (unsupported platform): Pay is disabled with a notice.
 class PaymentScreen extends ConsumerStatefulWidget {
   const PaymentScreen({super.key});
 
@@ -97,13 +99,21 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final provider = ref.watch(paymentProviderProvider);
     final purchase = ref.watch(planPurchaseProvider);
     final isDemo = gateway.isDemo;
-    final isRazorpay = !isDemo && provider == PaymentProvider.razorpayTest;
+    final isRazorpay = !isDemo && provider == PaymentProvider.razorpay;
     final pendingOrder = ref.watch(pendingPaymentOrderProvider).value;
     // Only a payment the backend still has to settle — not an order kept
     // after a cancel or failure (that one is simply reused by Pay Now).
     final awaitingConfirmation =
         isRazorpay &&
         (purchase.isPending || (pendingOrder?.isAwaitingConfirmation ?? false));
+    // Test-mode texts only for a TEST key. Outside production only test
+    // keys are accepted, so they always apply there. In production the key
+    // is known once an order exists (the stored order keeps its public key
+    // id); a live key — or no order yet — shows nothing test-related.
+    final showTestNotice =
+        isRazorpay &&
+        (!ref.watch(isProductionBuildProvider) ||
+            (pendingOrder?.toOrder().isTestKey ?? false));
 
     return PopScope(
       canPop: !purchase.isProcessing,
@@ -130,7 +140,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
           const SizedBox(height: 20),
           if (isDemo)
             const _DemoModeNotice()
-          else if (isRazorpay)
+          else if (showTestNotice)
             const _PaymentNotice(
               key: ValueKey('razorpay-test-mode'),
               tone: AppCardTone.warning,
@@ -139,7 +149,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                   'Razorpay TEST MODE: no real money will be charged. Use '
                   'Razorpay test cards or test UPI IDs only.',
             )
-          else
+          else if (!isRazorpay)
             const _PaymentNotice(
               key: ValueKey('payment-unavailable'),
               tone: AppCardTone.warning,
@@ -177,7 +187,10 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                 ? 'Retry Payment'
                 : 'Pay Now',
             loading: purchase.isProcessing,
-            onPressed: option == null || (!isDemo && !isRazorpay)
+            onPressed:
+                option == null ||
+                    (!isDemo && !isRazorpay) ||
+                    purchase.isAlreadyActive
                 ? null
                 : () => _pay(context, ref, option, gateway),
           ),

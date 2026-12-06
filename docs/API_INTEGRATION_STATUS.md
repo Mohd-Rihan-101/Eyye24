@@ -104,16 +104,16 @@ Response bodies for location endpoints are **not documented beyond field names**
 | POST | `/families/{id}/sos/{sosId}/acknowledge` | `{}` | FLAG | **LV** 200 |
 | POST | `/families/{id}/sos/{sosId}/resolve` | `{resolution_note?}` | FLAG | **LV** 200 |
 
-### Plans and Subscription / Razorpay (TEST MODE; VERIFIED contract 2026-12-01 — Postman "EYYE24 Razorpay staging"; branch `feature/razorpay-integration`, see `RAZORPAY_AUDIT.md`)
+### Plans and Subscription / Razorpay (test, and live in production builds; VERIFIED contract 2026-12-01/05; see `RAZORPAY_AUDIT.md`, `RAZORPAY_TEST_INTEGRATION.md`)
 | Method | Path | Request → response | Status | Live |
 |---|---|---|---|---|
 | GET | `/plans` | → `[{id, name, price:"1.00", duration_days, total_users, short_description, status:"1", items[{description}]}]` | **Default build** (Choose Plan) | Response verified by the developer; not hit by an app test run |
-| POST | `/create-order` | `{plan_id:int}` → `{payment_order_id, order_id, status:"pending", amount (paise), currency, subscription_id, key, plan_name, customer_name, customer_mobile}` | FLAG `EYYE24_RAZORPAY_TEST` | Response verified by the developer |
-| POST | `/verify-payment` | `{razorpay_order_id, razorpay_payment_id, razorpay_signature}` → 422 Laravel `{message, errors}`; **success body unknown** (any 2xx = submitted) | FLAG | 422 shape verified |
-| GET | `/payments/{order_id}/status` | → `{order_id, status, razorpay_payment_id, paid_at, …}`; only `"pending"` confirmed | FLAG | `pending` verified |
-| GET | `/subscriptions/current` | → `{is_active, subscription}`; **active `subscription` shape unknown** | FLAG | Inactive shape verified |
+| POST | `/create-order` | `{plan_id:int}` → `{payment_order_id, order_id, status:"pending", amount (paise), currency, subscription_id, key, plan_name, customer_name, customer_mobile}`; **409** "An active subscription already exists." (handled: re-reads current) | Production builds; dev with FLAG `EYYE24_RAZORPAY_TEST` | Response verified by the developer |
+| POST | `/verify-payment` | `{razorpay_order_id, razorpay_payment_id, razorpay_signature}` → 422 Laravel `{message, errors}`; **success body unknown** (any 2xx = submitted) | Production; dev with FLAG | 422 shape verified |
+| GET | `/payments/{order_id}/status` | → `{order_id, status, razorpay_payment_id, paid_at, …}`; only `"pending"` confirmed | Production; dev with FLAG | `pending` verified |
+| GET | `/subscriptions/current` | → `{is_active, subscription: null or {id, user_id, plan_id, plan_name, price (rupees string), duration_days, start_date, expire_date (ISO UTC), status, auto_renew, cancelled_at, renewed_at, remarks, transaction_id}}` | Production; dev with FLAG | Both shapes confirmed (2026-12-05) |
 
-Unknown shapes are parsed only in `lib/features/subscription/domain/payment_backend_contract.dart`; every assumption is a named constant there. No end-to-end device payment has been run yet.
+Still unknown (parsed only in `lib/features/subscription/domain/payment_backend_contract.dart`, each assumption a named constant): the verify-payment success body and the payment status values after `pending`. No live payment has been run yet.
 
 ## 3. Integrated vs missing
 

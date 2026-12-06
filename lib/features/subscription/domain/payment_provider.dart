@@ -1,34 +1,51 @@
 /// Which payment provider plan purchases use in this build.
 enum PaymentProvider {
-  /// The labelled on-device demo (no money, no external app). The default
-  /// when Razorpay test mode is not switched on.
+  /// The labelled on-device demo (no money, no external app). Development
+  /// builds only, when Razorpay test mode is not switched on. NEVER chosen
+  /// for `APP_ENV=production` (see [resolvePaymentProvider]).
   localDemo,
 
-  /// Razorpay Standard Checkout in TEST MODE (internal builds only).
-  razorpayTest,
+  /// Razorpay Standard Checkout with the key the backend returns from
+  /// create-order. Which key prefixes are accepted depends on the build
+  /// (see `allowedRazorpayKeyPrefixes`): `rzp_test_` only outside
+  /// production; `rzp_test_` or `rzp_live_` in production.
+  razorpay,
 
-  /// Razorpay test mode was requested but is not allowed in this build
-  /// (production environment or unsupported platform). Purchases are
-  /// refused visibly — never silently replaced by the demo.
+  /// Payments cannot run in this build (unsupported platform). Purchases
+  /// are refused visibly — never silently replaced by the demo.
   unavailable,
 }
 
 /// Picks the provider. Pure, so the distribution rules are unit-tested.
 ///
-///  1. Razorpay test mode not requested -> [PaymentProvider.localDemo]
-///     (unchanged behaviour).
-///  2. Requested in a production environment -> unavailable: a store build
-///     must not carry a Razorpay digital-subscription checkout until the
-///     Play / App Store billing rules have been cleared.
-///  3. Requested on a platform the plugin doesn't support (web, desktop)
-///     -> unavailable.
-///  4. Otherwise -> [PaymentProvider.razorpayTest].
+///  1. `APP_ENV=production` -> [PaymentProvider.razorpay] on Android/iOS,
+///     otherwise [PaymentProvider.unavailable]. The demo is NEVER reachable
+///     in production, whatever `EYYE24_RAZORPAY_TEST` says: Razorpay is the
+///     only payment path and only the backend's `is_active` makes a plan
+///     active.
+///  2. Not production, Razorpay test mode not requested ->
+///     [PaymentProvider.localDemo] (labelled demo for development).
+///  3. Not production, requested on a platform the plugin doesn't support
+///     (web, desktop) -> unavailable.
+///  4. Otherwise -> [PaymentProvider.razorpay] (test keys only).
 PaymentProvider resolvePaymentProvider({
   required bool razorpayTestRequested,
   required bool isProduction,
   required bool isSupportedPlatform,
 }) {
+  if (isProduction) {
+    return isSupportedPlatform
+        ? PaymentProvider.razorpay
+        : PaymentProvider.unavailable;
+  }
   if (!razorpayTestRequested) return PaymentProvider.localDemo;
-  if (isProduction || !isSupportedPlatform) return PaymentProvider.unavailable;
-  return PaymentProvider.razorpayTest;
+  if (!isSupportedPlatform) return PaymentProvider.unavailable;
+  return PaymentProvider.razorpay;
 }
+
+/// Razorpay key-id prefixes this build accepts from the backend's
+/// create-order `data.key`. Production: test or live. Every other build:
+/// test only. Any other prefix is always refused. Pure, so it is
+/// unit-tested.
+List<String> allowedRazorpayKeyPrefixes({required bool isProduction}) =>
+    isProduction ? const ['rzp_test_', 'rzp_live_'] : const ['rzp_test_'];

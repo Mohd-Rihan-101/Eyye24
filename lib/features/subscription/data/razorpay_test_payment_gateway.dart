@@ -18,15 +18,19 @@ const String paymentConfirmingMessage =
     'We’re confirming your payment with the server. This can take a '
     'minute — please don’t pay again. You can check the status below.';
 
-/// Razorpay Standard Checkout in TEST MODE.
+/// Razorpay Standard Checkout with the key the backend returns (test or
+/// live — the class name is historical).
 ///
 ///  1. ORDER. If this account has a stored pending order for the same plan,
 ///     `GET /payments/{order_id}/status` is asked first; while it is unpaid
 ///     the SAME order is reopened (no extra backend order). Otherwise
-///     `POST /create-order {plan_id}` — the backend prices the plan.
-///  2. The order is checked ([validateTestOrder]): a non-`rzp_test_` key,
-///     a wrong currency or a price different from the one shown stops
-///     here, before any checkout opens.
+///     `POST /create-order {plan_id}` — the backend prices the plan. A 409
+///     ("An active subscription already exists.") is
+///     [PaymentAlreadyActive], not an error.
+///  2. The order is checked ([validateRazorpayOrder]): a key prefix this
+///     build does not allow (live keys outside production, any unknown
+///     prefix anywhere), a wrong currency or a price different from the
+///     one shown stops here, before any checkout opens.
 ///  3. The order is saved as pending, THEN checkout opens.
 ///  4. Success callback -> `POST /verify-payment` (the app never checks
 ///     the signature). A 2xx means "submitted", nothing more.
@@ -48,6 +52,7 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
     required this._fallbackPrefill,
     Future<void> Function(Duration delay)? sleep,
     this._confirmDelays = defaultConfirmDelays,
+    this._allowedKeyPrefixes = const [razorpayTestKeyPrefix],
   }) : _sleep = sleep ?? Future<void>.delayed;
 
   /// Waits between the `GET /subscriptions/current` checks after a
@@ -71,6 +76,10 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
   final Future<void> Function(Duration delay) _sleep;
   final List<Duration> _confirmDelays;
 
+  /// Key prefixes this build accepts from create-order (default: test
+  /// only; production: test or live — see `allowedRazorpayKeyPrefixes`).
+  final List<String> _allowedKeyPrefixes;
+
   /// Orders created in this app session, with their prefill details, so a
   /// reopened order keeps them. Memory only — never stored.
   final Map<String, RazorpayOrder> _sessionOrders = {};
@@ -78,7 +87,7 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
   bool _inProgress = false;
 
   @override
-  String get source => razorpayTestPaymentSource;
+  String get source => razorpayPaymentSource;
 
   @override
   bool get isDemo => false;
@@ -143,7 +152,12 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
         );
       case RazorpayCheckoutSuccess():
         await _pendingStore.markSubmitted(userId, orderId: order.orderId);
-        return _verifyAndConfirm(checkout, plan, userId);
+        return _verifyAndConfirm(
+          checkout,
+          plan,
+          userId,
+          isTestKey: order.isTestKey,
+        );
     }
   }
 
@@ -204,7 +218,11 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
           return null;
         }
         final order = _sessionOrders[pending.orderId] ?? pending.toOrder();
-        if (validateTestOrder(order, expectedAmountPaise: plan.amountPaise) !=
+        if (validateRazorpayOrder(
+              order,
+              expectedAmountPaise: plan.amountPaise,
+              allowedKeyPrefixes: _allowedKeyPrefixes,
+            ) !=
             null) {
           await _clear(userId, pending.orderId);
           return null;
@@ -227,13 +245,20 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
     } on UnauthorizedException catch (e) {
       if (e.statusCode == 401) return const _Stop(PaymentUnauthorized());
       return const _Stop(PaymentFailed(_genericStartError));
+    } on ServerException catch (e) {
+      // 409 "An active subscription already exists." (verified): no order
+      // was created and none is retried — the caller re-reads the
+      // subscription instead of showing an error.
+      if (e.statusCode == 409) return const _Stop(PaymentAlreadyActive());
+      return _Stop(PaymentFailed(_createOrderErrorMessage(e)));
     } on AppException catch (e) {
       return _Stop(PaymentFailed(_createOrderErrorMessage(e)));
     }
 
-    final invalid = validateTestOrder(
+    final invalid = validateRazorpayOrder(
       order,
       expectedAmountPaise: plan.amountPaise,
+      allowedKeyPrefixes: _allowedKeyPrefixes,
     );
     if (invalid != null) return _Stop(PaymentFailed(invalid));
 
@@ -256,8 +281,9 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
   Future<PaymentResult> _verifyAndConfirm(
     RazorpayCheckoutSuccess payment,
     CheckoutPlan plan,
-    int userId,
-  ) async {
+    int userId, {
+    required bool isTestKey,
+  }) async {
     try {
       await _remote.verifyPayment(payment);
     } on UnauthorizedException catch (e) {
@@ -275,14 +301,15 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
       }
       return const PaymentPending(paymentConfirmingMessage);
     }
-    return _confirm(payment, plan, userId);
+    return _confirm(payment, plan, userId, isTestKey: isTestKey);
   }
 
   Future<PaymentResult> _confirm(
     RazorpayCheckoutSuccess payment,
     CheckoutPlan plan,
-    int userId,
-  ) async {
+    int userId, {
+    required bool isTestKey,
+  }) async {
     for (var attempt = 0; attempt <= _confirmDelays.length; attempt++) {
       if (attempt > 0) {
         await _sleep(_confirmDelays[attempt - 1]);
@@ -316,6 +343,7 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
           return PaymentConfirmed(
             transactionId: confirmed.transactionId ?? payment.paymentId,
             subscription: confirmed,
+            isTestMode: isTestKey,
           );
         }
       } on UnauthorizedException catch (e) {

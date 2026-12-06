@@ -304,3 +304,48 @@ Tests removed. Each one covered only the removed code:
 - `subscription_flow_test.dart`: the 2 "Payment Success (legacy UI preview)" tests and the `/security/payment-success` case of the small-screen overflow loop.
 
 In the same file, the Choose Plan test's check that "selection leaves the flow state untouched" now asserts on the guardian fields: the payment fields it used to check no longer exist.
+
+## 11. Live payments (2026-12-05, branch `feature/razorpay-live`)
+
+The audit found these problems (all checked in code):
+
+- **Critical:** a production build without `EYYE24_RAZORPAY_TEST` used the free on-device demo, because `resolvePaymentProvider` returned `localDemo` before checking `isProduction`.
+- Production with the flag refused all purchases.
+- Only `rzp_test_` keys were accepted.
+- The test-mode texts were always shown.
+- `expire_date` was not read.
+- A 409 from create-order showed a generic error.
+
+Fixes:
+
+- Production → Razorpay only. The demo is guarded in the resolver, `planPaymentGatewayProvider` and `subscriptionStatusProvider`.
+- Key prefixes: production accepts `rzp_test_` and `rzp_live_`; other builds accept `rzp_test_` only. Any other prefix is refused.
+- Test texts are shown only for a test key.
+- The real subscription fields are read (`expire_date`, `start_date`, `price` → paise, `transaction_id`). Dates without a zone are treated as UTC.
+- A 409 now leads to a re-read of `/subscriptions/current` (`PaymentAlreadyActive`).
+
+Renames, all internal and not persisted:
+
+| Old | New |
+|---|---|
+| `PaymentProvider.razorpayTest` | `.razorpay` |
+| `razorpayTestPaymentSource` (`'razorpay_test'`) | `razorpayPaymentSource` (`'razorpay'`) |
+| `validateTestOrder` | `validateRazorpayOrder` (default: test keys only) |
+
+Tests changed:
+
+- 2 production-resolver tests now expect Razorpay instead of unavailable. Their "never the demo" check was strengthened to cover every flag and platform combination.
+- Other existing test files changed only through the renames.
+- 28 new tests are in `razorpay_live_mode_test.dart`.
+
+Still to confirm with the backend:
+
+- Live keys on the production API.
+- The live webhook (`payment.captured`, `order.paid`) and its signature secret.
+- The verify-payment success body.
+- Payment status values after `pending`.
+- Whether verify-payment is idempotent.
+- `APP_DEBUG=false` in production.
+- What a refund does to the subscription.
+- Cleanup of abandoned pending orders and subscriptions.
+- Renewal and expiry behaviour (`auto_renew`).

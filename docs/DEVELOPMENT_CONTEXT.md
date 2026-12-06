@@ -23,8 +23,8 @@ Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 1
 - Tests: fakes and test doubles per feature in `test/features/<f>/*_test_doubles.dart` and `test/support/`. Fake-HTTP tests for data sources. Opt-in live GET tests in `test/live/`.
 
 ## Build flags (`lib/core/config/app_config.dart`)
-`API_BASE_URL`, `APP_ENV` (production ⇒ no demo, no Razorpay), `EYYE24_DEMO`, `APP_VERSION`,
-`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API`, `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (plan IDs now come from `GET /plans`; the old `_TRIAL_PLAN_ID`/`_FAMILY2_PLAN_ID` defines were removed 2026-12-01).
+`API_BASE_URL`, `APP_ENV` (production ⇒ no demo; payments only via Razorpay, test or live key from the backend), `EYYE24_DEMO`, `APP_VERSION`,
+`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API`, `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (development only: Razorpay test checkout instead of the demo; ignored in production).
 Presets: `dart_defines/live_sos.json`, `client_demo.json`, `production.json`. Flags are compile-time: a plain `flutter run` drops them.
 Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 
@@ -46,11 +46,11 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Safety Reminder | In-memory UI only. Safety-check client unused |
 | Call/WhatsApp | Members from API. No dialer (no url_launcher) |
 | Screen Time | Android local only. iOS not in Xcode. No backend |
-| Subscription | Plans from `GET /plans` (default build). Payment: local demo by default; Razorpay TEST via `EYYE24_RAZORPAY_TEST` on the verified endpoints (`/create-order`, `/verify-payment`, `/payments/{id}/status`, `/subscriptions/current`); `is_active` is the only source of truth. Branch `feature/razorpay-integration`, **uncommitted, not yet device-tested**. See `RAZORPAY_AUDIT.md` |
+| Subscription | Plans from `GET /plans`. **Production builds: Razorpay only** (backend key `rzp_test_` or `rzp_live_`; demo unreachable; test-mode texts only for a test key; 409 from create-order handled). Development: labelled demo by default, Razorpay test with `EYYE24_RAZORPAY_TEST`. `is_active` from `GET /subscriptions/current` is the only source of truth. Live work on branch `feature/razorpay-live`, uncommitted, **not yet run live**. See `RAZORPAY_TEST_INTEGRATION.md`, `RAZORPAY_AUDIT.md` |
 | Settings/Help/Feedback/About/Legal | Local UI. Feedback not sent. Legal is an outline |
 
 ## Top open issues
-1. Razorpay: device-test it in test mode, get the unknown response shapes from the backend (`RAZORPAY_AUDIT.md`), then commit.
+1. Razorpay live: run the first live ₹1 test with a production build, get the verify-payment success shape and payment status values from the backend, and settle the Google Play Billing question (TECHNICAL_ISSUES 4.1).
 2. SOS should attach location. SOS location APIs 5–7 need backend contracts.
 3. Onboarding location consent is a mock and disconnected from the real `LocationTrackingController`.
 4. 401 → logout is missing in SOS, inbox and screen time controllers (subscription fixed 2026-12-01).
@@ -69,3 +69,6 @@ Emulator tips: see `tool/*.bat` and the developer's memory notes (emulator DNS f
 
 ## Razorpay integration (2026-12-01)
 `flutter analyze`: no issues. `flutter test`: 1432 passed, 22 skipped, 0 failed, after the dead-code removal (1454 before it; baseline before this work: 1383 passed, 9 failed in the pre-existing Choose Plan tests). WIP snapshot commit `1db7146` (local, not pushed). Unknown backend shapes live only in `lib/features/subscription/domain/payment_backend_contract.dart`.
+
+## Razorpay live payments (2026-12-05, branch `feature/razorpay-live`)
+Production builds (`--dart-define-from-file=dart_defines/production.json`) pay only through Razorpay with the backend's key. `rzp_test_` and `rzp_live_` are accepted; any other prefix is refused. Development builds still accept test keys only. This fixed a bug where a production build without the Razorpay flag used the free on-device demo. `flutter analyze`: no issues. `flutter test`: 1460 passed, 22 skipped, 0 failed.

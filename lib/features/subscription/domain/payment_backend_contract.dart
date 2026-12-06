@@ -9,16 +9,21 @@
 ///  * `GET /subscriptions/current` -> `{is_active: false, subscription:
 ///    null}` when nothing is active.
 ///  * `POST /verify-payment` 422 -> Laravel `{message, errors}`.
+///  * `POST /create-order` 409 -> "An active subscription already exists."
+///    (2026-12-05).
+///  * the active `subscription` object field names ([SubscriptionKeys],
+///    first key of each list; 2026-12-05).
 ///
 /// NOT confirmed (assumptions, see docs/RAZORPAY_AUDIT.md and the
 /// "Questions for the backend developer"):
 ///  * status values after payment ([assumedPaidStatuses],
 ///    [assumedClosedStatuses], [assumedUnpaidStatuses]);
-///  * the keys of the active `subscription` object ([SubscriptionKeys]);
+///  * how the fallback keys in [SubscriptionKeys] behave (not expected);
 ///  * the verify-payment success body (it is not read at all: any 2xx
 ///    means "submitted", and only `GET /subscriptions/current` decides).
 library;
 
+import 'plan_option.dart';
 import 'user_subscription.dart';
 
 // ---------------------------------------------------------------------------
@@ -110,16 +115,27 @@ class PaymentOrderStatus {
 // GET /subscriptions/current
 // ---------------------------------------------------------------------------
 
-/// ASSUMED keys of the active `subscription` object, tried in order. None
-/// is required: a missing or unreadable one is simply not shown.
+/// Keys of the active `subscription` object, tried in order. The FIRST key
+/// of each list is the CONFIRMED field (2026-12-05: `{id, user_id,
+/// plan_id, plan_name, price (string, rupees), duration_days, start_date,
+/// expire_date (ISO UTC), status, auto_renew, cancelled_at, renewed_at,
+/// remarks, transaction_id}`); the rest are tolerated fallbacks. None is
+/// required: a missing or unreadable one is simply not shown.
 abstract final class SubscriptionKeys {
   static const planId = ['plan_id'];
   static const planName = ['plan_name', 'name'];
+  static const price = ['price'];
   static const durationDays = ['duration_days'];
   static const totalUsers = ['total_users', 'max_members'];
-  static const transactionId = ['razorpay_payment_id', 'transaction_id'];
-  static const startsAt = ['starts_at', 'start_date', 'started_at'];
-  static const endsAt = ['ends_at', 'end_date', 'expires_at', 'expiry_date'];
+  static const transactionId = ['transaction_id', 'razorpay_payment_id'];
+  static const startsAt = ['start_date', 'starts_at', 'started_at'];
+  static const endsAt = [
+    'expire_date',
+    'ends_at',
+    'end_date',
+    'expires_at',
+    'expiry_date',
+  ];
 
   /// A nested plan object, if the backend embeds one (`subscription.plan`).
   static const nestedPlan = 'plan';
@@ -169,10 +185,9 @@ UserSubscription? parseCurrentSubscription(
     userId: userId,
     planId: _idText(pick(SubscriptionKeys.planId, const ['id'])),
     planName: _text(pick(SubscriptionKeys.planName, const ['name'])),
-    // Not read: the unit of a subscription "amount" is unknown (plans use
-    // rupee strings, orders use paise). Filled from the plan after a
-    // purchase instead (UserSubscription.withPlanDetails).
-    amountPaise: null,
+    // `price` is a rupee string ("1.00"), converted to integer paise. A
+    // field named `amount` is never read: its unit is unknown.
+    amountPaise: parseRupeesToPaise(pick(SubscriptionKeys.price)),
     durationDays: _int(
       pick(SubscriptionKeys.durationDays, SubscriptionKeys.durationDays),
     ),
@@ -184,7 +199,7 @@ UserSubscription? parseCurrentSubscription(
     expiresAt: _date(pick(SubscriptionKeys.endsAt)),
     paymentStatus: SubscriptionPaymentStatus.success,
     status: SubscriptionStatus.active,
-    source: razorpayTestPaymentSource,
+    source: razorpayPaymentSource,
     serverIsActive: true,
   );
 }
@@ -228,5 +243,25 @@ int? _int(Object? value) => switch (value) {
   _ => null,
 };
 
-DateTime? _date(Object? value) =>
-    value is String ? DateTime.tryParse(value.trim())?.toUtc() : null;
+/// Backend dates are UTC (confirmed for `expire_date`). A string with an
+/// offset/`Z` is converted to UTC; one WITHOUT a zone (e.g. Laravel's
+/// "2026-12-20 10:00:00") is taken as UTC too — never as phone-local time.
+/// The UI converts to the phone's local time for display.
+DateTime? _date(Object? value) {
+  if (value is! String) return null;
+  final parsed = DateTime.tryParse(value.trim());
+  if (parsed == null) return null;
+  if (parsed.isUtc) return parsed;
+  final hasZone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(value.trim());
+  if (hasZone) return parsed.toUtc();
+  return DateTime.utc(
+    parsed.year,
+    parsed.month,
+    parsed.day,
+    parsed.hour,
+    parsed.minute,
+    parsed.second,
+    parsed.millisecond,
+    parsed.microsecond,
+  );
+}

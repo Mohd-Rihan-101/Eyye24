@@ -13,12 +13,18 @@ import 'razorpay_checkout_launcher.dart';
 import 'razorpay_test_payment_gateway.dart';
 import 'subscription_payment_remote_data_source.dart';
 
+/// Whether this is a production build (`APP_ENV=production`). Overridable
+/// in tests so the production rules can be proven without a release build.
+final isProductionBuildProvider = Provider<bool>(
+  (ref) => AppConfig.isProduction,
+);
+
 /// Which payment provider this build uses — see [resolvePaymentProvider].
 /// Overridable in tests.
 final paymentProviderProvider = Provider<PaymentProvider>(
   (ref) => resolvePaymentProvider(
     razorpayTestRequested: AppConfig.razorpayTestEnabled,
-    isProduction: AppConfig.isProduction,
+    isProduction: ref.watch(isProductionBuildProvider),
     isSupportedPlatform: isRazorpaySupportedPlatform,
   ),
 );
@@ -52,21 +58,31 @@ final razorpaySubscriptionReconcilerProvider =
     );
 
 /// The payment gateway for plan purchases:
-///  * [PaymentProvider.localDemo] -> the labelled on-device demo (default);
-///  * [PaymentProvider.razorpayTest] -> Razorpay TEST MODE — the demo is
-///    never used as a fallback in that build;
+///  * [PaymentProvider.localDemo] -> the labelled on-device demo
+///    (development builds only);
+///  * [PaymentProvider.razorpay] -> Razorpay with the backend's key (test
+///    only outside production; test or live in production) — the demo is
+///    never used as a fallback;
 ///  * [PaymentProvider.unavailable] -> refuses every purchase.
+///
+/// Second line of defence: in a production build the demo gateway is never
+/// returned, even if [paymentProviderProvider] somehow said `localDemo`.
 final planPaymentGatewayProvider = Provider<PlanPaymentGateway>((ref) {
+  final isProduction = ref.watch(isProductionBuildProvider);
   switch (ref.watch(paymentProviderProvider)) {
     case PaymentProvider.localDemo:
+      if (isProduction) return const UnavailablePaymentGateway();
       return LocalDemoPaymentGateway(ref.read(subscriptionClockProvider));
-    case PaymentProvider.razorpayTest:
+    case PaymentProvider.razorpay:
       return RazorpayTestPaymentGateway(
         remote: ref.watch(subscriptionPaymentRemoteDataSourceProvider),
         launcher: ref.watch(razorpayCheckoutLauncherProvider),
         pendingStore: ref.watch(pendingPaymentStoreProvider),
         clock: ref.read(subscriptionClockProvider),
         sleep: ref.watch(razorpayConfirmSleepProvider),
+        allowedKeyPrefixes: allowedRazorpayKeyPrefixes(
+          isProduction: isProduction,
+        ),
         // Used only for an order reopened after a restart; a fresh order
         // is prefilled with create-order's customer_name/customer_mobile.
         fallbackPrefill: () {
@@ -79,8 +95,8 @@ final planPaymentGatewayProvider = Provider<PlanPaymentGateway>((ref) {
   }
 });
 
-/// Used when Razorpay test mode was requested where it is not allowed
-/// (production / unsupported platform): every purchase fails visibly.
+/// Used where payments cannot run (unsupported platform, or the demo was
+/// somehow selected in a production build): every purchase fails visibly.
 class UnavailablePaymentGateway implements PlanPaymentGateway {
   const UnavailablePaymentGateway();
 
@@ -102,7 +118,7 @@ class UnavailablePaymentGateway implements PlanPaymentGateway {
 /// whether a payment for it is waiting for the backend.
 final pendingPaymentOrderProvider =
     FutureProvider.autoDispose<PendingPaymentOrder?>((ref) async {
-      if (ref.watch(paymentProviderProvider) != PaymentProvider.razorpayTest) {
+      if (ref.watch(paymentProviderProvider) != PaymentProvider.razorpay) {
         return null;
       }
       final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));

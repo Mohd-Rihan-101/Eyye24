@@ -123,9 +123,9 @@ void main() {
     }
   });
 
-  group('validateTestOrder', () {
+  group('validateRazorpayOrder', () {
     String? check(RazorpayOrder order, {int expected = 100}) =>
-        validateTestOrder(order, expectedAmountPaise: expected);
+        validateRazorpayOrder(order, expectedAmountPaise: expected);
 
     test('a test-mode Trial order (100 paise INR) is accepted', () {
       expect(check(testOrder()), isNull);
@@ -228,7 +228,7 @@ void main() {
       expect(s.planId, '1');
       expect(s.startedAt, DateTime.utc(2026, 11, 16, 10));
       expect(s.expiresAt, DateTime.utc(2026, 12, 1, 10));
-      expect(s.source, razorpayTestPaymentSource);
+      expect(s.source, razorpayPaymentSource);
     });
 
     test('is_active:true stays active even past a reported end date (the '
@@ -329,20 +329,38 @@ void main() {
           isProduction: false,
           isSupportedPlatform: true,
         ),
-        PaymentProvider.razorpayTest,
+        PaymentProvider.razorpay,
       );
     });
 
-    test('requested in production -> unavailable, never the demo', () {
-      expect(
-        resolvePaymentProvider(
-          razorpayTestRequested: true,
-          isProduction: true,
-          isSupportedPlatform: true,
-        ),
-        PaymentProvider.unavailable,
-      );
-    });
+    // CHANGED 2026-12-05 (live payments): production now ALWAYS uses
+    // Razorpay on Android/iOS (was: unavailable). The "never the demo"
+    // guarantee is kept and now checked for every flag/platform combination.
+    test(
+      'production -> Razorpay (with or without the flag), never the demo',
+      () {
+        for (final flag in [true, false]) {
+          expect(
+            resolvePaymentProvider(
+              razorpayTestRequested: flag,
+              isProduction: true,
+              isSupportedPlatform: true,
+            ),
+            PaymentProvider.razorpay,
+            reason: 'flag=$flag',
+          );
+          expect(
+            resolvePaymentProvider(
+              razorpayTestRequested: flag,
+              isProduction: true,
+              isSupportedPlatform: false,
+            ),
+            PaymentProvider.unavailable,
+            reason: 'unsupported platform, flag=$flag',
+          );
+        }
+      },
+    );
 
     test('requested on an unsupported platform -> unavailable', () {
       expect(

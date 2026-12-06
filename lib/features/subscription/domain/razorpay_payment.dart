@@ -1,4 +1,5 @@
-/// Typed models for the Razorpay TEST MODE purchase:
+/// Typed models for the Razorpay purchase (test or live, by the key the
+/// backend returns):
 ///
 ///   backend order ([RazorpayOrder], `POST /create-order`)
 ///     -> Razorpay Standard Checkout ([RazorpayCheckoutRequest] in,
@@ -10,9 +11,11 @@
 /// [FormatException], never a guessed value.
 library;
 
-/// Razorpay key IDs: `rzp_test_…` (test mode) or `rzp_live_…` (live).
-/// This build only ever opens checkout with a test key.
+/// Razorpay key IDs: `rzp_test_…` (test mode) or `rzp_live_…` (live). The
+/// key always comes from the backend (create-order `data.key`); which
+/// prefixes a build accepts is decided by `allowedRazorpayKeyPrefixes`.
 const String razorpayTestKeyPrefix = 'rzp_test_';
+const String razorpayLiveKeyPrefix = 'rzp_live_';
 
 /// Razorpay order IDs always start with `order_`.
 const String razorpayOrderIdPrefix = 'order_';
@@ -90,23 +93,29 @@ class RazorpayOrder {
   final String? customerName;
   final String? customerMobile;
 
+  /// A Razorpay TEST key: no real money moves. Drives the test-mode texts.
   bool get isTestKey => keyId.startsWith(razorpayTestKeyPrefix);
 }
 
 /// Checks a backend order before checkout is opened. Null = OK; otherwise
 /// the message to show — the checkout is not opened.
 ///
+/// [allowedKeyPrefixes] are the key prefixes this build accepts (see
+/// `allowedRazorpayKeyPrefixes`). The default is the strictest: test keys
+/// only. A key with any other prefix is refused outright.
+///
 /// [expectedAmountPaise] is the price the user was shown (from
 /// `GET /plans`). The backend's amount is authoritative, so a mismatch is
 /// never "corrected" on the client: the purchase stops so nobody is charged
 /// a price they were not shown.
-String? validateTestOrder(
+String? validateRazorpayOrder(
   RazorpayOrder order, {
   required int expectedAmountPaise,
+  List<String> allowedKeyPrefixes = const [razorpayTestKeyPrefix],
 }) {
-  if (!order.isTestKey) {
-    // Live keys (or anything else) are refused outright: this build is
-    // TEST MODE only and must never take a real payment.
+  if (!allowedKeyPrefixes.any(order.keyId.startsWith)) {
+    // Not a key this build may use (e.g. a live key in a development
+    // build, or an unknown prefix anywhere): no payment can start.
     return 'Payment is unavailable right now. No payment was started.';
   }
   if (!order.orderId.startsWith(razorpayOrderIdPrefix)) {
