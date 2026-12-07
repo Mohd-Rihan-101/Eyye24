@@ -58,7 +58,7 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 6. README and several code comments are stale (location, SOS, payments).
 
 ## Backend items to request (never invent these)
-Location history API · SOS APIs 5–7 sample responses and auth rules · Razorpay: verify-payment success body, payment status values, active subscription shape, idempotency, cleanup of abandoned orders, renewal/expiry · device ring/locate · safety reminder API · feedback · legal content · screen time sync · account deletion · inbox record creation for invitations/SOS · `channel_id` on SOS pushes · response bodies of family mutations and location endpoints.
+Location history API · SOS APIs 5–7 sample responses and auth rules · Razorpay: verify-payment success body, payment status values, active subscription shape, idempotency, cleanup of abandoned orders, renewal/expiry · device ring/locate · safety reminder API · feedback · legal content · screen time sync · account deletion: DELETE success body, wrong-OTP status code, send-OTP cooldown · inbox record creation for invitations/SOS · `channel_id` on SOS pushes · response bodies of family mutations and location endpoints.
 
 ## Working agreement (from the developer)
 Inspect before changing · preserve the architecture · reuse existing widgets/providers/clients · no unnecessary dependencies · don't touch unrelated files · never replace real APIs with hardcoded data unless asked · never invent endpoints/fields: ask for Postman/docs · handle loading/empty/error states · keep Android and iOS compatible · after changes run `flutter analyze` + relevant `flutter test`, add tests, report honestly what was and wasn't verified · step-by-step plan → implement → test → report modified files and remaining issues.

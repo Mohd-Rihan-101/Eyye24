@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/route_paths.dart';
@@ -9,16 +10,14 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_icon_badge.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../providers/account_deletion_controller.dart';
 import '../widgets/delete_account_widgets.dart';
 
-/// Delete Account: explains what deletion is meant to cover, then asks for
-/// confirmation.
-///
-/// UI only. There is no account-deletion API yet, so confirming sends no
-/// request, deletes nothing, keeps the session, and says the feature is not
-/// available. When the API arrives, replace the body of [_requestDeletion]
-/// (and add a loading state on Continue there); the screens stay as they are.
-class DeleteAccountScreen extends StatelessWidget {
+/// Delete Account, step 1: explains what deletion is meant to cover. Continue
+/// opens the confirmation sheet, which requests the deletion OTP; once the
+/// backend accepts that request, the OTP screen (`DeleteAccountOtpScreen`)
+/// takes over. Nothing is deleted here.
+class DeleteAccountScreen extends ConsumerWidget {
   const DeleteAccountScreen({super.key});
 
   /// What the deletion process is intended to cover. This is not a promise
@@ -43,22 +42,27 @@ class DeleteAccountScreen extends StatelessWidget {
   }
 
   Future<void> _continue(BuildContext context) async {
-    final confirmed = await showDeleteAccountConfirmation(context);
-    if (confirmed != true || !context.mounted) return;
-    _requestDeletion(context);
-  }
-
-  /// Placeholder until the backend provides an account-deletion API.
-  void _requestDeletion(BuildContext context) {
+    final otpSent = await showDeleteAccountConfirmation(context);
+    if (otpSent != true || !context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(content: Text(accountDeletionUnavailableMessage)),
+        const SnackBar(
+          content: Text(
+            'A verification code has been requested for your registered '
+            'mobile number.',
+          ),
+        ),
       );
+    context.push(RoutePaths.profileDeleteAccountVerify);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps the deletion state (e.g. a rate-limit cooldown) alive between
+    // the confirmation sheet and the OTP screen.
+    ref.watch(accountDeletionProvider);
+
     return AppScaffold(
       title: 'Delete Account',
       body: Column(

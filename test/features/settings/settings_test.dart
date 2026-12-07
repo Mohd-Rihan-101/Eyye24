@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/auth/domain/auth_user.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_providers.dart';
+import 'package:eyye24_app/features/auth/presentation/providers/logout_hooks.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_state.dart';
 import 'package:eyye24_app/features/family/domain/family_member.dart';
@@ -20,7 +23,8 @@ import 'package:eyye24_app/features/profile/presentation/providers/profile_provi
 import 'package:eyye24_app/features/profile/presentation/screens/delete_account_screen.dart';
 import 'package:eyye24_app/features/profile/presentation/screens/edit_profile_screen.dart';
 import 'package:eyye24_app/features/profile/presentation/screens/profile_screen.dart';
-import 'package:eyye24_app/features/profile/presentation/widgets/delete_account_widgets.dart';
+import 'package:eyye24_app/features/profile/presentation/providers/account_deletion_controller.dart';
+import 'package:eyye24_app/features/profile/presentation/screens/delete_account_otp_screen.dart';
 import 'package:eyye24_app/features/settings/domain/legal_document.dart';
 import 'package:eyye24_app/features/settings/presentation/providers/app_preferences_controller.dart';
 import 'package:eyye24_app/features/settings/presentation/providers/feedback_controller.dart';
@@ -38,11 +42,13 @@ import '../../support/demo_test_doubles.dart';
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../location/location_test_doubles.dart';
+import '../profile/account_deletion_test_doubles.dart';
 
 late FakeLocalStore store;
 late FakeAuthRemoteDataSource authRemote;
 late FakeAuthLocalStorage authLocal;
 late FakeProfileRemoteDataSource profileRemote;
+late FakeAccountDeletionRemoteDataSource accountDeletion;
 late GoRouter router;
 
 Widget _stub(String label) => Scaffold(
@@ -64,6 +70,10 @@ Widget _app({String initial = RoutePaths.settings, bool demoMode = true}) {
       route(
         RoutePaths.profileDeleteAccount,
         () => const DeleteAccountScreen(),
+      ),
+      route(
+        RoutePaths.profileDeleteAccountVerify,
+        () => const DeleteAccountOtpScreen(),
       ),
       route(RoutePaths.settings, () => const SettingsScreen()),
       route(
@@ -102,6 +112,9 @@ Widget _app({String initial = RoutePaths.settings, bool demoMode = true}) {
       authLocalStorageProvider.overrideWithValue(authLocal),
       authSessionProvider.overrideWith(AuthenticatedSession.new),
       profileRemoteDataSourceProvider.overrideWithValue(profileRemote),
+      accountDeletionRemoteDataSourceProvider.overrideWithValue(
+        accountDeletion,
+      ),
       localStoreProvider.overrideWithValue(store),
       demoModeProvider.overrideWithValue(demoMode),
       // These tests cover the local (pre-Phase-1) Location sharing screen;
@@ -140,6 +153,7 @@ void main() {
     authRemote = FakeAuthRemoteDataSource();
     authLocal = FakeAuthLocalStorage()..token = 'stored-token';
     profileRemote = FakeProfileRemoteDataSource();
+    accountDeletion = FakeAccountDeletionRemoteDataSource();
   });
 
   group('Profile tab', () {
@@ -591,14 +605,31 @@ void main() {
       });
     }
 
-    testWidgets('Continue asks for confirmation; Cancel closes it and does '
-        'nothing', (tester) async {
+    Finder sendOtpButton() => find.widgetWithText(ElevatedButton, 'Send OTP');
+    Finder confirmDeleteButton() =>
+        find.widgetWithText(ElevatedButton, 'Confirm Delete Account');
+
+    /// Profile -> Delete Account -> Continue -> Send OTP -> OTP screen.
+    Future<void> openOtpScreen(WidgetTester tester) async {
+      await openDeleteAccount(tester, RoutePaths.profile);
+      await _tap(tester, continueButton());
+      await _tap(tester, sendOtpButton());
+      expect(find.byType(DeleteAccountOtpScreen), findsOneWidget);
+    }
+
+    Future<void> enterOtp(WidgetTester tester, String code) async {
+      await tester.enterText(find.byType(TextField).first, code);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Continue asks for confirmation; Cancel closes it without '
+        'requesting an OTP', (tester) async {
       await openDeleteAccount(tester, RoutePaths.profile);
 
       await _tap(tester, continueButton());
       expect(find.text(confirmTitle), findsOneWidget);
       expect(
-        find.textContaining('understand the consequences'),
+        find.textContaining('send a verification OTP to your registered'),
         findsOneWidget,
       );
 
@@ -606,34 +637,201 @@ void main() {
 
       expect(find.text(confirmTitle), findsNothing);
       expect(find.byType(DeleteAccountScreen), findsOneWidget);
-      expect(find.text(accountDeletionUnavailableMessage), findsNothing);
+      expect(accountDeletion.sendOtpCallCount, 0);
       expectSessionUntouched(tester);
     });
 
-    testWidgets('Confirm Delete Account deletes nothing, keeps the user '
-        'signed in and says it is not available yet', (tester) async {
-      await openDeleteAccount(tester, RoutePaths.settings);
+    testWidgets('Send OTP calls the API once, opens the OTP screen and does '
+        'not delete anything yet', (tester) async {
+      await openOtpScreen(tester);
 
+      expect(accountDeletion.sendOtpCallCount, 1);
+      expect(accountDeletion.deleteAccountCalls, isEmpty);
+      expect(find.text('Verify Your Identity'), findsOneWidget);
+      expect(find.textContaining('has been requested'), findsOneWidget);
+      // Only the masked number is shown.
+      expect(find.text('+91 •••••• 3210'), findsOneWidget);
+      expect(find.textContaining('9876543210'), findsNothing);
+      expectSessionUntouched(tester);
+    });
+
+    testWidgets('while the OTP request runs, Send OTP shows a loader and '
+        'cannot be tapped again', (tester) async {
+      final pending = Completer<void>();
+      accountDeletion.sendOtpImpl = () => pending.future;
+      await openDeleteAccount(tester, RoutePaths.profile);
       await _tap(tester, continueButton());
-      await _tap(tester, find.text('Confirm Delete Account'));
 
-      expect(find.text(confirmTitle), findsNothing);
-      expect(find.text(accountDeletionUnavailableMessage), findsOneWidget);
-      expect(
-        find.textContaining(RegExp('deleted|successful', caseSensitive: false)),
-        findsNothing,
-      );
-      expect(find.byType(DeleteAccountScreen), findsOneWidget);
-      expectSessionUntouched(tester);
-      expect(
-        _container(tester).read(authSessionProvider).user,
-        testAuthUserComplete,
-      );
+      await tester.tap(sendOtpButton());
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(CircularProgressIndicator));
+      await tester.pump();
+      expect(accountDeletion.sendOtpCallCount, 1);
+
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(DeleteAccountOtpScreen), findsOneWidget);
     });
 
-    testWidgets('the confirmation fits a small screen with large text', (
+    testWidgets('a failed OTP request is explained in the sheet and goes no '
+        'further', (tester) async {
+      accountDeletion.sendOtpImpl = () async =>
+          throw const NetworkException('offline');
+      await openDeleteAccount(tester, RoutePaths.profile);
+      await _tap(tester, continueButton());
+
+      await _tap(tester, sendOtpButton());
+
+      expect(find.text(confirmTitle), findsOneWidget);
+      expect(find.textContaining('Unable to connect'), findsOneWidget);
+      expect(find.byType(DeleteAccountOtpScreen), findsNothing);
+      expectSessionUntouched(tester);
+    });
+
+    testWidgets('a correct OTP deletes the account, then signs out locally '
+        'and opens Login', (tester) async {
+      await openOtpScreen(tester);
+      var hookRuns = 0;
+      _container(tester).read(logoutHooksProvider).add(() async => hookRuns++);
+
+      await enterOtp(tester, '482915');
+      await _tap(tester, confirmDeleteButton());
+
+      expect(accountDeletion.deleteAccountCalls, ['482915']);
+      expect(hookRuns, 1);
+      // The account is gone server-side: no logout request is sent.
+      expect(authRemote.logoutCallCount, 0);
+      expect(authLocal.token, isNull);
+      expect(
+        _container(tester).read(authSessionProvider).status,
+        AuthSessionStatus.unauthenticated,
+      );
+      expect(find.text('LOGIN STUB'), findsOneWidget);
+      expect(find.text('Your EYYE24 account has been deleted.'), findsOneWidget);
+    });
+
+    for (final (name, error, message) in [
+      (
+        'an incorrect OTP',
+        const ValidationException('The OTP is invalid.'),
+        'The OTP is invalid.',
+      ),
+      (
+        'an expired OTP',
+        const ValidationException('The OTP has expired.'),
+        'The OTP has expired.',
+      ),
+      (
+        'a network failure',
+        const NetworkException('offline'),
+        'Unable to connect',
+      ),
+      (
+        'a server error',
+        const ServerException('Server Error', statusCode: 500),
+        'Our server is having trouble',
+      ),
+      (
+        'a 200 with success:false',
+        const ServerException('Account could not be deleted.'),
+        'Account could not be deleted.',
+      ),
+    ]) {
+      testWidgets('$name keeps the user signed in and shows why', (
+        tester,
+      ) async {
+        accountDeletion.deleteAccountImpl = (_) async => throw error;
+        await openOtpScreen(tester);
+
+        await enterOtp(tester, '111111');
+        await _tap(tester, confirmDeleteButton());
+
+        expect(accountDeletion.deleteAccountCalls, ['111111']);
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.byType(DeleteAccountOtpScreen), findsOneWidget);
+        expect(find.textContaining('has been deleted'), findsNothing);
+        expectSessionUntouched(tester);
+      });
+    }
+
+    testWidgets('a missing or short OTP is rejected without a request', (
       tester,
     ) async {
+      await openOtpScreen(tester);
+
+      await _tap(tester, confirmDeleteButton());
+      expect(find.text('Enter the verification code.'), findsOneWidget);
+
+      await enterOtp(tester, '123');
+      await _tap(tester, confirmDeleteButton());
+      expect(find.text('Enter the 6-digit verification code.'), findsOneWidget);
+
+      expect(accountDeletion.deleteAccountCalls, isEmpty);
+      expectSessionUntouched(tester);
+    });
+
+    testWidgets('a 401 on DELETE with a still-valid session is shown as an '
+        'error, not a sign-out', (tester) async {
+      accountDeletion.deleteAccountImpl = (_) async =>
+          throw const UnauthorizedException('Invalid OTP.', statusCode: 401);
+      authRemote.fetchMeImpl = () async =>
+          const MeResult(user: testAuthUserComplete, isProfileComplete: true);
+      await openOtpScreen(tester);
+
+      await enterOtp(tester, '222222');
+      await _tap(tester, confirmDeleteButton());
+
+      expect(find.text('Invalid OTP.'), findsOneWidget);
+      expectSessionUntouched(tester);
+    });
+
+    testWidgets('a 401 on DELETE with an expired session signs out without '
+        'claiming a deletion', (tester) async {
+      accountDeletion.deleteAccountImpl = (_) async =>
+          throw const UnauthorizedException('Unauthenticated.', statusCode: 401);
+      authRemote.fetchMeImpl = () async =>
+          throw const UnauthorizedException('Unauthenticated.', statusCode: 401);
+      await openOtpScreen(tester);
+
+      await enterOtp(tester, '333333');
+      await _tap(tester, confirmDeleteButton());
+
+      expect(
+        _container(tester).read(authSessionProvider).status,
+        AuthSessionStatus.unauthenticated,
+      );
+      expect(find.textContaining('has been deleted'), findsNothing);
+    });
+
+    testWidgets('Resend OTP calls the send API again', (tester) async {
+      await openOtpScreen(tester);
+
+      await _tap(tester, find.widgetWithText(TextButton, 'Resend OTP'));
+
+      expect(accountDeletion.sendOtpCallCount, 2);
+      expect(find.textContaining('new verification code'), findsOneWidget);
+      expect(accountDeletion.deleteAccountCalls, isEmpty);
+    });
+
+    testWidgets('a rate-limited resend waits for retry_after', (tester) async {
+      await openOtpScreen(tester);
+      accountDeletion.sendOtpImpl = () async => throw const ServerException(
+        'Too many requests.',
+        statusCode: 429,
+        retryAfterSeconds: 30,
+      );
+
+      await _tap(tester, find.widgetWithText(TextButton, 'Resend OTP'));
+
+      expect(find.textContaining('Too many requests.'), findsOneWidget);
+      expect(find.text('Resend OTP in 30s'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 31));
+      expect(find.text('Resend OTP'), findsOneWidget);
+    });
+
+    testWidgets('the sheet and the OTP screen fit a small screen with large '
+        'text', (tester) async {
       tester.view.physicalSize = const Size(320, 560);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -643,9 +841,12 @@ void main() {
       await tester.pumpAndSettle();
 
       await _tap(tester, continueButton());
-
       expect(tester.takeException(), isNull);
-      expect(find.text('Confirm Delete Account'), findsOneWidget);
+      expect(sendOtpButton(), findsOneWidget);
+
+      await _tap(tester, sendOtpButton());
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DeleteAccountOtpScreen), findsOneWidget);
     });
   });
 

@@ -10,6 +10,19 @@ abstract final class ApiEndpoints {
   static const String me = '/me';
   static const String logout = '/auth/logout';
 
+  // Account deletion (contract from the backend developer, 2026-12-06).
+
+  /// `POST`, no body, Bearer auth: sends a verification OTP to the signed-in
+  /// user's registered mobile number (the user comes from the token).
+  /// Confirmed response: `{"success": true, "message": "..."}`, no `data`.
+  static const String accountDeleteSendOtp = '/account/delete/send-otp';
+
+  /// `DELETE` JSON `{"otp": "<6 digits>", "confirm": true}`, Bearer auth:
+  /// permanently deletes the signed-in user's account. Only the request is
+  /// documented; the success body is assumed to be the usual
+  /// `{"success": true, "message": "..."}` envelope.
+  static const String accountDelete = '/account/delete';
+
   /// `POST` multipart/form-data: create/update the signed-in user's profile,
   /// including the optional `profile_photo` file (there is no separate
   /// photo-upload endpoint).

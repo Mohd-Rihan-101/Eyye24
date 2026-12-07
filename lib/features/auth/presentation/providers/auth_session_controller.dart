@@ -102,6 +102,24 @@ class AuthSessionController extends Notifier<AuthSessionState> {
     await repository.logout();
     state = const AuthSessionState(status: AuthSessionStatus.unauthenticated);
   }
+
+  /// Ends the session after the backend has CONFIRMED the account was
+  /// deleted. Never call it for anything else.
+  ///
+  /// Like [logout], it first runs the pre-logout hooks (stop location
+  /// tracking, drop this user's queued locations, detach push), so nothing
+  /// keeps running for the deleted account. Unlike [logout], it sends no
+  /// logout request: the account, and with it the token, is already gone.
+  Future<void> signOutAfterAccountDeletion() async {
+    await ref.read(logoutHooksProvider).runAll();
+    try {
+      await ref.read(authRepositoryProvider).clearSession();
+    } finally {
+      // The account no longer exists: the app is signed out even if the
+      // local token could not be removed (the server rejects it anyway).
+      state = const AuthSessionState(status: AuthSessionStatus.unauthenticated);
+    }
+  }
 }
 
 final authSessionProvider =
