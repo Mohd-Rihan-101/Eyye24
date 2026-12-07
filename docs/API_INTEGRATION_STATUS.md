@@ -99,10 +99,10 @@ Response bodies for location endpoints are **not documented beyond field names**
 | Method | Path | Request | Status | Live |
 |---|---|---|---|---|
 | POST | `/families/{id}/safety-check` | `{status}` | DL behind `EYYE24_SAFETY_CHECK_API`, no UI | — |
-| POST | `/families/{id}/sos` | `{message?, latitude?, longitude?}` (app sends message only) | FLAG `EYYE24_SOS_API` | **LV** 201 (2026-10-24) |
-| GET | `/families/{id}/sos/{sosId}` | — | FLAG | **LV** 200 |
-| POST | `/families/{id}/sos/{sosId}/acknowledge` | `{}` | FLAG | **LV** 200 |
-| POST | `/families/{id}/sos/{sosId}/resolve` | `{resolution_note?}` | FLAG | **LV** 200 |
+| POST | `/families/{id}/sos` | `{message?, latitude?, longitude?}` (location sent when a fresh fix is ready, else omitted; 2026-12-07) | **Always on in production**; FLAG `EYYE24_SOS_API` in development | **LV** 201 (2026-10-24, without location) |
+| GET | `/families/{id}/sos/{sosId}` | — | PROD / FLAG | **LV** 200 |
+| POST | `/families/{id}/sos/{sosId}/acknowledge` | `{}` | PROD / FLAG | **LV** 200 |
+| POST | `/families/{id}/sos/{sosId}/resolve` | `{resolution_note?}` | PROD / FLAG | **LV** 200 |
 
 ### Plans and Subscription / Razorpay (test, and live in production builds; VERIFIED contract 2026-12-01/05; see `RAZORPAY_AUDIT.md`, `RAZORPAY_TEST_INTEGRATION.md`)
 | Method | Path | Request → response | Status | Live |
@@ -119,7 +119,7 @@ Still unknown (parsed only in `lib/features/subscription/domain/payment_backend_
 
 **Integrated in the default build:** Auth (5), Profile (1), Family (21), Location (11), device register/delete (2). Total: 40 endpoints.
 **Integrated in the default build (subscription):** `GET /plans` (1).
-**Integrated behind flags:** SOS (4), inbox (4), preferences (2), device list (1), safety check (1, no UI), Razorpay (4).
+**Integrated behind flags:** inbox (4), preferences (2), device list (1), safety check (1, no UI), Razorpay (4). SOS (4) is always on in production builds (2026-12-07).
 
 **Missing APIs (no contract found in repo; ask the backend team):**
 1. **Location history / trail** for normal tracking. Only `history_enabled` exists.

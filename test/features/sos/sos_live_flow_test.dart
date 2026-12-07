@@ -13,8 +13,11 @@ import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
 
+import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
+
 import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../location/location_test_doubles.dart';
 import 'sos_test_doubles.dart';
 
 // The real SOS flow, against a FAKE SosRemoteDataSource. No HTTP: the shared
@@ -36,6 +39,8 @@ Widget _app({
     recordApiCalls(api),
     sosApiEnabledProvider.overrideWithValue(flag),
     if (fakeRemote) sosRemoteDataSourceProvider.overrideWithValue(flag ? sos : null),
+    // No platform location plugin in tests: granted, but no fix.
+    deviceLocationServiceProvider.overrideWithValue(FakeDeviceLocationService()),
   ],
   child: MaterialApp.router(
     theme: AppTheme.light,
@@ -232,21 +237,33 @@ void main() {
       expect(sos.triggers, isEmpty);
     });
 
-    testWidgets('a refused request (422) says it was NOT sent; Try Again '
-        'returns to review and sends nothing by itself', (tester) async {
-      sos.triggerImpl = (_) async =>
+    // Changed in Phase 2 (docs/SOS_AUDIT_V2.md): the backend's raw message is
+    // no longer shown (fixed app text instead), and the confirmed decision
+    // is that retrying a "not sent" alert sends again at once, without a
+    // second countdown. Still: nothing is resent without a tap.
+    testWidgets('a refused request (422) says it was NOT sent in fixed app '
+        'text; nothing is resent by itself; Send Again sends once, at once',
+        (tester) async {
+      var calls = 0;
+      sos.triggerImpl = (familyId) async {
+        if (calls++ == 0) {
           throw const ValidationException('The latitude field is invalid.');
+        }
+        return sosTestAlert(familyId: familyId);
+      };
       await _open(tester);
       await _sendThroughCountdown(tester);
 
       expect(find.text('Your alert was not sent'), findsOneWidget);
-      expect(find.text('The latitude field is invalid.'), findsOneWidget);
-      expect(sos.triggers, hasLength(1));
+      expect(find.textContaining('The server refused this alert'), findsOneWidget);
+      expect(find.text('The latitude field is invalid.'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(sos.triggers, hasLength(1), reason: 'never resent by itself');
 
-      await _tap(tester, 'Try Again');
+      await _tap(tester, 'Send Again');
       await tester.pumpAndSettle();
-      expect(find.text('Review your alert'), findsOneWidget);
-      expect(sos.triggers, hasLength(1));
+      expect(sos.triggers, hasLength(2));
+      expect(find.text('SOS alert sent'), findsOneWidget);
     });
 
     for (final error in <Object>[
@@ -405,7 +422,9 @@ void main() {
       await tester.tap(find.text('Resolve'));
       await tester.pumpAndSettle();
 
-      expect(find.text('SOS is already resolved.'), findsOneWidget);
+      // Changed in Phase 2: fixed app text, never the backend's message.
+      expect(find.text('This SOS alert is no longer active.'), findsOneWidget);
+      expect(find.text('SOS is already resolved.'), findsNothing);
       expect(sos.detailCalls, hasLength(2));
       expect(find.text('This SOS has been resolved.'), findsOneWidget);
     });
@@ -437,7 +456,9 @@ void main() {
       await _tap(tester, 'Acknowledge');
       await tester.pumpAndSettle();
 
-      expect(find.text('SOS is no longer active.'), findsOneWidget);
+      // Changed in Phase 2: fixed app text, never the backend's message.
+      expect(find.text('This SOS alert is no longer active.'), findsOneWidget);
+      expect(find.text('SOS is no longer active.'), findsNothing);
       expect(sos.detailCalls, hasLength(2));
       expect(find.text('This SOS has been resolved.'), findsOneWidget);
       expect(find.text('Acknowledge'), findsNothing);
@@ -455,7 +476,12 @@ void main() {
       await tester.tap(find.text('Resolve'));
       await tester.pumpAndSettle();
 
-      expect(find.text('This action is unauthorized.'), findsOneWidget);
+      // Changed in Phase 2: fixed app text, never the backend's message.
+      expect(
+        find.text("You don't have permission to do this for this Safe Circle."),
+        findsOneWidget,
+      );
+      expect(find.text('This action is unauthorized.'), findsNothing);
       expect(find.text('This SOS is active.'), findsOneWidget);
     });
 

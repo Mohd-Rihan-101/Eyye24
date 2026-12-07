@@ -15,7 +15,11 @@ import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
+import '../../../location/domain/location_access.dart';
+import '../../../location/presentation/providers/location_providers.dart';
 import '../../data/sos_remote_data_source.dart';
+import '../../domain/sos_backend_contract.dart';
+import '../../domain/sos_mode.dart';
 import '../providers/sos_api_providers.dart';
 import '../providers/sos_live_controllers.dart';
 import '../widgets/sos_layout.dart';
@@ -23,16 +27,41 @@ import 'sos_screen.dart';
 
 const int _countdownSeconds = 3;
 
-/// `/sos`: the real SOS flow when `EYYE24_SOS_API` is on, otherwise the
-/// local demo ([SosScreen]) exactly as before.
+/// `/sos`: the real SOS flow in every production build (and in development
+/// with `EYYE24_SOS_API`). The local demo ([SosScreen]) only in development
+/// builds with demo mode on; otherwise an honest "not available" screen.
+/// The demo can never appear in production (see `resolveSosMode`).
 class SosRouteScreen extends ConsumerWidget {
   const SosRouteScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(sosApiEnabledProvider)
-      ? const SosLiveScreen()
-      : const SosScreen();
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(sosApiEnabledProvider)) return const SosLiveScreen();
+    if (ref.watch(sosModeProvider) == SosMode.demo) return const SosScreen();
+    return const _SosUnavailableScreen();
+  }
+}
+
+class _SosUnavailableScreen extends StatelessWidget {
+  const _SosUnavailableScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const AppScaffold(
+      title: 'Emergency SOS',
+      body: Padding(
+        padding: EdgeInsets.all(24),
+        child: AppNotice(
+          tone: AppCardTone.warning,
+          icon: Icons.info_outline_rounded,
+          message:
+              'SOS alerts are not available in this build. Nothing can be '
+              'sent from here. In a real emergency, call your local '
+              'emergency number.',
+        ),
+      ),
+    );
+  }
 }
 
 enum _Step { compose, review, countdown, sending, sent, failed }
@@ -40,10 +69,12 @@ enum _Step { compose, review, countdown, sending, sent, failed }
 /// Emergency SOS — REAL alert (`POST /families/{id}/sos`).
 ///
 /// The API raises one alert per Safe Circle, so the user picks exactly one
-/// (preselected when they have one). It has no category or location field
-/// and the app has no location source yet, so neither is sent. A
-/// cancelable countdown guards against an accidental trigger; nothing is
-/// sent before it ends, and a failed send is never repeated automatically.
+/// (preselected when they have one). It has no category field. The device
+/// location is looked for during the countdown (never prompting) and sent
+/// if it is ready in time; the alert is never delayed for it. A cancelable
+/// countdown guards against an accidental trigger; nothing is sent before
+/// it ends, and a failed send is repeated only when the user taps Send
+/// Again (after "may have been sent", only after a confirmation).
 class SosLiveScreen extends ConsumerStatefulWidget {
   const SosLiveScreen({super.key});
 
@@ -59,9 +90,27 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   int _remaining = _countdownSeconds;
   Timer? _timer;
 
+  /// The outcome of the last send, kept here so it survives the send
+  /// controller resetting (e.g. when a 401 ends the session).
+  SosSendResult? _result;
+
+  /// Re-checks location access when the user returns from system settings.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () {
+      if (mounted) ref.invalidate(sosLocationAccessProvider);
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle; // Start listening.
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle.dispose();
     _messageController.dispose();
     super.dispose();
   }
@@ -87,6 +136,8 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
       _step = _Step.countdown;
       _remaining = _countdownSeconds;
     });
+    // Look for the location while the countdown runs. Never prompts.
+    ref.read(sosSendProvider.notifier).prepareLocation();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_remaining > 1) {
@@ -108,13 +159,56 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
       );
   }
 
-  Future<void> _send() async {
-    setState(() => _step = _Step.sending);
-    final alert = await ref
+  Future<void> _send() => _deliver(
+    () => ref
         .read(sosSendProvider.notifier)
-        .send(familyId: _familyId!, message: _messageController.text);
+        .send(familyId: _familyId!, message: _messageController.text),
+  );
+
+  /// Sends again at once. After "may have been sent" the user must confirm
+  /// first, because a repeat can alert the Safe Circle twice.
+  Future<void> _sendAgain() async {
+    if (_step != _Step.failed) return;
+    if (_result?.failure?.mayHaveBeenSent ?? false) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Send the alert again?'),
+          content: const Text(
+            'Your first alert may already have reached your Safe Circle. '
+            'Sending again can alert them twice.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Send Again'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted || _step != _Step.failed) return;
+    }
+    await _deliver(() => ref.read(sosSendProvider.notifier).retry());
+  }
+
+  Future<void> _deliver(Future<SosSendResult?> Function() request) async {
+    setState(() => _step = _Step.sending);
+    final result = await request();
     if (!mounted) return;
-    setState(() => _step = alert != null ? _Step.sent : _Step.failed);
+    setState(() {
+      // Null: no confirmed outcome (e.g. the session changed mid-request).
+      // Never shown as sent; worded cautiously, as it may have gone out.
+      _result =
+          result ??
+          const SosSendResult.failed(
+            SosSendFailure(SosFailureKind.mayHaveBeenSent),
+          );
+      _step = _result!.alert != null ? _Step.sent : _Step.failed;
+    });
   }
 
   void _handleBack() {
@@ -262,6 +356,8 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
             alignLabelWithHint: true,
           ),
         ),
+        const SizedBox(height: 8),
+        const _LocationNotice(),
       ],
       actions: [
         AppButton(
@@ -391,7 +487,8 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   }
 
   Widget _buildSent(List<FamilyGroup> groups) {
-    final alert = ref.watch(sosSendProvider).alert!;
+    final result = _result!;
+    final alert = result.alert!;
     return _withActions(
       content: [
         const SizedBox(height: 8),
@@ -426,6 +523,20 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
         ),
         const SizedBox(height: 16),
         _buildSummary(groups),
+        const SizedBox(height: 12),
+        SosDetailsCard(
+          rows: [
+            SosDetailRow(
+              icon: result.locationIncluded
+                  ? Icons.location_on_outlined
+                  : Icons.location_off_outlined,
+              label: 'Your location',
+              value: result.locationIncluded
+                  ? 'Included in the alert'
+                  : 'Not included. Your phone could not provide it in time.',
+            ),
+          ],
+        ),
       ],
       actions: [
         AppButton(
@@ -444,7 +555,11 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   }
 
   Widget _buildFailed() {
-    final send = ref.watch(sosSendProvider);
+    final failure =
+        _result?.failure ??
+        const SosSendFailure(SosFailureKind.mayHaveBeenSent);
+    final mayHaveBeenSent = failure.mayHaveBeenSent;
+    final sessionExpired = failure.kind == SosFailureKind.sessionExpired;
     return _withActions(
       content: [
         const SizedBox(height: 8),
@@ -463,16 +578,14 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
           header: true,
           liveRegion: true,
           child: Text(
-            send.mayHaveBeenSent
-                ? 'Your alert may not have been sent'
-                : 'Your alert was not sent',
+            failure.title,
             textAlign: TextAlign.center,
             style: AppTextStyles.headlineMedium,
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          send.error ?? 'Could not send the SOS alert.',
+          failure.message,
           textAlign: TextAlign.center,
           style: AppTextStyles.bodyMedium.copyWith(
             color: AppColors.textSecondary,
@@ -482,25 +595,122 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
         AppNotice(
           tone: AppCardTone.warning,
           icon: Icons.warning_amber_rounded,
-          message: send.mayHaveBeenSent
-              ? 'The server may still have received it. Sending again can '
-                    'alert your Safe Circle twice. In a real emergency, call '
-                    'your local emergency number.'
+          message: mayHaveBeenSent
+              ? 'Sending again can alert your Safe Circle twice. In a real '
+                    'emergency, call your local emergency number.'
               : 'Nobody was alerted. In a real emergency, call your local '
                     'emergency number.',
         ),
       ],
       actions: [
-        AppButton(
-          label: 'Try Again',
-          variant: AppButtonVariant.emergency,
-          onPressed: () => setState(() => _step = _Step.review),
-        ),
+        if (!sessionExpired)
+          AppButton(
+            label: 'Send Again',
+            icon: Icons.sos_rounded,
+            variant: AppButtonVariant.emergency,
+            onPressed: _sendAgain,
+          ),
+        if (!sessionExpired)
+          AppButton(
+            label: 'Edit Alert',
+            variant: AppButtonVariant.outlined,
+            onPressed: () => setState(() => _step = _Step.compose),
+          ),
         AppButton(
           label: 'Close',
           variant: AppButtonVariant.outlined,
           onPressed: () => context.pop(),
         ),
+      ],
+    );
+  }
+}
+
+/// Whether the alert can carry the user's location, checked without
+/// prompting. Permission is only requested when the user taps the button
+/// here, on the compose step, never during the countdown.
+class _LocationNotice extends ConsumerWidget {
+  const _LocationNotice();
+
+  Future<void> _fix(WidgetRef ref, LocationAccessStatus status) async {
+    final service = ref.read(deviceLocationServiceProvider);
+    switch (status) {
+      case LocationAccessStatus.denied:
+        await service.requestAccess();
+      case LocationAccessStatus.deniedForever:
+        await service.openAppSettings();
+      case LocationAccessStatus.serviceDisabled:
+        await service.openLocationSettings();
+      case LocationAccessStatus.granted:
+      case LocationAccessStatus.settingsBlocked:
+      case LocationAccessStatus.unavailable:
+        return;
+    }
+    ref.invalidate(sosLocationAccessProvider);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(sosLocationAccessProvider).value;
+    if (access == null) return const SizedBox.shrink();
+    final status = access.status;
+    if (status == LocationAccessStatus.granted) {
+      return Row(
+        children: [
+          const Icon(
+            Icons.location_on_outlined,
+            size: 18,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Your location is added if your phone finds it in time. The '
+              'alert is never delayed for it.',
+              style: AppTextStyles.bodySmall,
+            ),
+          ),
+        ],
+      );
+    }
+    final (message, action) = switch (status) {
+      LocationAccessStatus.denied => (
+        'Location permission is off, so your alert will be sent without '
+            'your location.',
+        'Allow Location',
+      ),
+      LocationAccessStatus.deniedForever => (
+        'Location is blocked for EYYE24, so your alert will be sent without '
+            'your location. You can allow it in Settings.',
+        'Open Settings',
+      ),
+      LocationAccessStatus.serviceDisabled => (
+        'Location is turned off on this phone, so your alert will be sent '
+            'without your location.',
+        'Turn On Location',
+      ),
+      _ => (
+        'Your location may not be available. Your alert will still be '
+            'sent.',
+        null,
+      ),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppNotice(
+          tone: AppCardTone.surface,
+          icon: Icons.location_off_outlined,
+          message: message,
+        ),
+        if (action != null) ...[
+          const SizedBox(height: 8),
+          AppButton(
+            label: action,
+            variant: AppButtonVariant.outlined,
+            onPressed: () => _fix(ref, status),
+          ),
+        ],
       ],
     );
   }

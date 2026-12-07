@@ -226,7 +226,7 @@ production-ready. Current state per feature:
 
 | Feature | State |
 | --- | --- |
-| SOS | Default build: a local demo — no alert is sent. With `EYYE24_SOS_API=true`, the SOS screen raises a real alert to the chosen Safe Circle and alerts can be viewed, acknowledged and resolved. Live-verified against `https://eyye24.com` on 2026-10-24 with consenting test accounts: trigger 201, details 200, acknowledge 200, resolve 200, and the alert reached the responder's server inbox. Push delivery was not independently verified. A real alert notifies real family members |
+| SOS | **Production builds (`dart_defines/production.json`): always the real SOS** — the demo cannot appear. Development builds: a labelled local demo (no alert is sent) unless built with `EYYE24_SOS_API=true`. The real SOS screen raises a real alert to the chosen Safe Circle and alerts can be viewed, acknowledged and resolved. Live-verified against `https://eyye24.com` on 2026-10-24 with consenting test accounts: trigger 201, details 200, acknowledge 200, resolve 200, and the alert reached the responder's server inbox. Push delivery was not independently verified. A real alert notifies real family members |
 | Safety check | An API client for `POST /families/{id}/safety-check` exists behind `EYYE24_SAFETY_CHECK_API`; no screen uses it yet |
 
 **UI only, demo data or placeholder (no backend yet)**

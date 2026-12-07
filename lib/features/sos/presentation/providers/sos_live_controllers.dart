@@ -1,88 +1,131 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/exceptions.dart';
-import '../../../auth/presentation/providers/auth_error_mapper.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
+import '../../data/sos_location_reader.dart';
 import '../../domain/sos_alert.dart';
+import '../../domain/sos_backend_contract.dart';
 import 'sos_api_providers.dart';
 
-// State for the REAL SOS flow (`EYYE24_SOS_API` on). With the flag off
-// `sosRemoteDataSourceProvider` is null and every action here is a no-op.
+// State for the REAL SOS flow (every production build; `EYYE24_SOS_API` in
+// development). Without it `sosRemoteDataSourceProvider` is null and every
+// action here is a no-op.
+
+enum SosSendStatus { idle, sending, sent, failed }
+
+/// The outcome of one send. [alert] is set only when the server confirmed
+/// the alert; [failure] only when it did not.
+class SosSendResult {
+  const SosSendResult.sent(SosAlert this.alert, {required this.locationIncluded})
+    : failure = null;
+  const SosSendResult.failed(SosSendFailure this.failure)
+    : alert = null,
+      locationIncluded = false;
+
+  final SosAlert? alert;
+  final SosSendFailure? failure;
+
+  /// Whether coordinates were sent with the confirmed alert.
+  final bool locationIncluded;
+}
 
 class SosSendState {
-  const SosSendState({
-    this.isSending = false,
-    this.alert,
-    this.error,
-    this.mayHaveBeenSent = false,
-  });
+  const SosSendState({this.status = SosSendStatus.idle, this.result});
 
-  final bool isSending;
+  final SosSendStatus status;
+  final SosSendResult? result;
 
-  /// The alert the server confirmed it created.
-  final SosAlert? alert;
-  final String? error;
-
-  /// True when the request failed in a way that does not prove the alert
-  /// was NOT created (timeout, server error, unreadable success response).
-  final bool mayHaveBeenSent;
+  bool get isSending => status == SosSendStatus.sending;
+  SosAlert? get alert => result?.alert;
+  SosSendFailure? get failure => result?.failure;
 }
 
 /// Raises an SOS with `POST /families/{id}/sos`. One request at a time and
-/// never retried automatically: a repeat would alert everyone again.
+/// never retried automatically: a repeat would alert everyone again. Only
+/// an explicit [retry] sends again.
 class SosSendController extends Notifier<SosSendState> {
   Object _session = Object();
+  SosLocationAttempt? _location;
+  ({String familyId, String message})? _last;
 
   @override
   SosSendState build() {
     ref.watch(authSessionProvider.select((s) => s.user?.id));
     _session = Object();
+    _location = null;
+    _last = null;
     return const SosSendState();
   }
 
   bool _isStale(Object session) =>
       !ref.mounted || !identical(session, _session);
 
-  /// Returns the created alert, or null on failure (see [state]).
-  Future<SosAlert?> send({required String familyId, String message = ''}) async {
+  /// Starts looking for the device location in the background (no prompt).
+  /// Called when the countdown starts, so a fix can arrive before the send.
+  void prepareLocation() {
+    if (ref.read(sosRemoteDataSourceProvider) == null) return;
+    _location?.take(); // Close any earlier attempt.
+    _location = ref.read(sosLocationReaderProvider).start();
+  }
+
+  /// Sends the alert, with the location if one is ready (never waits for
+  /// it). Returns the outcome, or null when nothing was sent (another send
+  /// in flight, the API is off, or the session changed).
+  Future<SosSendResult?> send({
+    required String familyId,
+    String message = '',
+  }) async {
     final remote = ref.read(sosRemoteDataSourceProvider);
     if (remote == null || state.isSending) return null;
     final session = _session;
-    state = const SosSendState(isSending: true);
+    _last = (familyId: familyId, message: message);
+    // Taken now: a fix that arrives after this point is ignored.
+    final location = _location?.take();
+    _location = null;
+    state = const SosSendState(status: SosSendStatus.sending);
+    SosSendResult result;
     try {
+      final text = message.trim();
       final alert = await remote.trigger(
         familyId: familyId,
-        message: message.trim().isEmpty ? null : message.trim(),
+        message: text.isEmpty ? null : text,
+        latitude: location?.latitude,
+        longitude: location?.longitude,
       );
-      if (_isStale(session)) return null;
-      state = SosSendState(alert: alert);
-      return alert;
+      result = SosSendResult.sent(alert, locationIncluded: location != null);
     } catch (e) {
+      result = SosSendResult.failed(classifySosSendFailure(e));
       if (_isStale(session)) return null;
-      state = SosSendState(
-        error: describeAuthError(e, fallback: 'Could not send the SOS alert.'),
-        mayHaveBeenSent: _mayHaveBeenSent(e),
-      );
-      return null;
+      state = SosSendState(status: SosSendStatus.failed, result: result);
+      if (isSosSessionExpired(e)) {
+        // Same as every other feature: a rejected token ends the session
+        // and the router returns to Login.
+        try {
+          await ref.read(authSessionProvider.notifier).expireSession();
+        } catch (_) {}
+      } else {
+        // Ready for a retry: look for a location again meanwhile.
+        prepareLocation();
+      }
+      return result;
     }
+    if (_isStale(session)) return null;
+    state = SosSendState(status: SosSendStatus.sent, result: result);
+    return result;
   }
 
-  void reset() => state = const SosSendState();
+  /// Sends the last alert again, immediately. Only from an explicit user
+  /// action (after "may have been sent" the screen confirms first).
+  Future<SosSendResult?> retry() async {
+    final last = _last;
+    if (last == null) return null;
+    return send(familyId: last.familyId, message: last.message);
+  }
 
-  /// Only failures that prove the server did not accept the request are
-  /// "not sent": no connection, auth refused, validation, or another 4xx.
-  static bool _mayHaveBeenSent(Object error) {
-    if (error is NetworkException ||
-        error is UnauthorizedException ||
-        error is ValidationException ||
-        error is ArgumentError) {
-      return false;
-    }
-    if (error is ServerException) {
-      final status = error.statusCode;
-      return status == null || status >= 500;
-    }
-    return true;
+  void reset() {
+    _location?.take();
+    _location = null;
+    state = const SosSendState();
   }
 }
 
@@ -182,9 +225,22 @@ class SosAlertController extends Notifier<SosAlertState> {
       if (_isStale(session)) return;
       state = state.copyWith(
         isLoading: false,
-        loadError: describeAuthError(e, fallback: 'Could not load this SOS alert.'),
+        loadError: describeSosAlertError(
+          e,
+          fallback: 'Could not load this SOS alert.',
+        ),
       );
+      await _expireIfUnauthenticated(e);
     }
+  }
+
+  /// A 401 ends the session (the router then opens Login), as in every
+  /// other feature. A 403 is a permission answer and changes nothing.
+  Future<void> _expireIfUnauthenticated(Object error) async {
+    if (!isSosSessionExpired(error)) return;
+    try {
+      await ref.read(authSessionProvider.notifier).expireSession();
+    } catch (_) {}
   }
 
   Future<void> acknowledge() async {
@@ -205,11 +261,12 @@ class SosAlertController extends Notifier<SosAlertState> {
       if (_isStale(session)) return;
       state = state.copyWith(
         clearBusy: true,
-        actionError: describeAuthError(
+        actionError: describeSosAlertError(
           e,
           fallback: 'Could not acknowledge this SOS alert.',
         ),
       );
+      await _expireIfUnauthenticated(e);
       // 409: the alert is no longer active — show its current state.
       if (e is ServerException && e.statusCode == 409) await load();
       return;
@@ -238,11 +295,12 @@ class SosAlertController extends Notifier<SosAlertState> {
       if (_isStale(session)) return;
       state = state.copyWith(
         clearBusy: true,
-        actionError: describeAuthError(
+        actionError: describeSosAlertError(
           e,
           fallback: 'Could not resolve this SOS alert.',
         ),
       );
+      await _expireIfUnauthenticated(e);
       // 409: already resolved (e.g. by another member) — show its state.
       if (e is ServerException && e.statusCode == 409) await load();
       return;

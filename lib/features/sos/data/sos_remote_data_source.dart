@@ -8,9 +8,9 @@ import '../domain/sos_alert.dart';
 /// The four SOS endpoints (FCM-apis.txt APIs 10, 14-16, Postman collection
 /// "04 - SOS").
 ///
-/// PROPOSED contract. Only reachable when `EYYE24_SOS_API` is on
-/// (`sosRemoteDataSourceProvider`), used by `SosLiveScreen` and
-/// `SosAlertScreen`. [trigger] alerts every other active member
+/// PROPOSED contract. Used in every production build, and in development
+/// with `EYYE24_SOS_API` (`sosRemoteDataSourceProvider`), by `SosLiveScreen`
+/// and `SosAlertScreen`. [trigger] alerts every other active member
 /// of the family, so it must never be called from a test against the real
 /// backend.
 ///

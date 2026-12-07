@@ -35,6 +35,13 @@ abstract class DeviceLocationService {
   /// Used only to centre the map on the user.
   Future<DeviceFix?> lastKnownPosition();
 
+  /// One fresh position, for an SOS alert. Never prompts: null at once
+  /// without permission or with location services off, and null when no
+  /// fix arrives within [timeLimit] or anything fails. A one-shot request:
+  /// it does not start, stop or share [watchPositions], and it starts no
+  /// foreground service.
+  Future<DeviceFix?> currentPosition({required Duration timeLimit});
+
   Future<bool> openAppSettings();
 
   Future<bool> openLocationSettings();
@@ -156,6 +163,27 @@ class GeolocatorLocationService implements DeviceLocationService {
     try {
       final position = await Geolocator.getLastKnownPosition();
       return position == null ? null : _toFix(position);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<DeviceFix?> currentPosition({required Duration timeLimit}) async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        return null;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: timeLimit,
+        ),
+      ).timeout(timeLimit + const Duration(seconds: 1));
+      return _toFix(position);
     } catch (_) {
       return null;
     }
