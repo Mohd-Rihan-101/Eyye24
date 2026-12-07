@@ -24,7 +24,7 @@ Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 1
 
 ## Build flags (`lib/core/config/app_config.dart`)
 `API_BASE_URL`, `APP_ENV` (production ⇒ no demo; payments only via Razorpay, test or live key from the backend), `EYYE24_DEMO`, `APP_VERSION`,
-`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API`, `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (development only: Razorpay test checkout instead of the demo; ignored in production).
+`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API` (development only; production is always real SOS), `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (development only: Razorpay test checkout instead of the demo; ignored in production).
 Presets: `dart_defines/live_sos.json`, `client_demo.json`, `production.json`. Flags are compile-time: a plain `flutter run` drops them.
 Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 
@@ -38,7 +38,7 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Family map (Google Maps, markers, freshness, 20 s poll) | API integrated, Android only |
 | Location onboarding screens (permission/mode/consent) | UI-only mocks, **not linked** to real tracking. Home safety card uses the mock |
 | Location history/trail | Not implemented, no API |
-| SOS trigger/details/ack/resolve | Behind `EYYE24_SOS_API`, live-verified once. **Sends no coordinates.** SOS location APIs 5–7 missing |
+| SOS trigger/details/ack/resolve | **Always real in production builds** (`resolveSosMode`; demo unreachable). Development: `EYYE24_SOS_API`, else the labelled demo. Sends the device location when ready (never waits). Fixed-text result states, 401 → Login. Branch `feature/sos-real`, **not yet run live**. SOS location APIs 5–7 missing. See `SOS_AUDIT_V2.md` |
 | FCM push (Android) + device register | Integrated. iOS push not set up |
 | Notification inbox / prefs | Behind flags. Backend inbox always empty |
 | Lost Phone | Device list behind flag. Ring/Track missing |
@@ -51,9 +51,9 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 
 ## Top open issues
 1. Razorpay live: run the first live ₹1 test with a production build, get the verify-payment success shape and payment status values from the backend, and settle the Google Play Billing question (TECHNICAL_ISSUES 4.1).
-2. SOS should attach location. SOS location APIs 5–7 need backend contracts.
+2. SOS (branch `feature/sos-real`): two-phone live test, backend `channel_id: eyye24_sos_alerts_v2` on SOS pushes, and contracts for SOS location APIs 5–7 (SOS_AUDIT_V2.md §8).
 3. Onboarding location consent is a mock and disconnected from the real `LocationTrackingController`.
-4. 401 → logout is missing in SOS, inbox and screen time controllers (subscription fixed 2026-12-01).
+4. 401 → logout is missing in inbox and screen time controllers (SOS fixed 2026-12-07) (subscription fixed 2026-12-01).
 5. iOS: no location/photo usage strings, no Maps key, no GoogleService-Info.plist/APNs, wrong Firebase iOS bundle id, never built.
 6. README and several code comments are stale (location, SOS, payments).
 

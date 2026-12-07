@@ -24,8 +24,9 @@ const String _allCircles = 'All my Safe Circles';
 
 enum _Step { compose, review, countdown, result }
 
-/// Emergency SOS — LOCAL DEMO of the whole flow, shown at `/sos` while
-/// `EYYE24_SOS_API` is off (the real flow is `SosLiveScreen`).
+/// Emergency SOS — LOCAL DEMO of the whole flow. DEVELOPMENT builds only,
+/// with demo mode on and `EYYE24_SOS_API` off; never in production
+/// (`resolveSosMode`). The real flow is `SosLiveScreen`.
 ///
 /// This screen never contacts the backend, another
 /// user or an emergency service: choosing a category, writing a message,

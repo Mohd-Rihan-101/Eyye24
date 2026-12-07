@@ -22,6 +22,9 @@ SosAlert sosTestAlert({
 
 class FakeSosRemoteDataSource implements SosRemoteDataSource {
   final List<({String familyId, String? message})> triggers = [];
+
+  /// The coordinates of each trigger, in order; null when none were sent.
+  final List<({double lat, double lng})?> triggerLocations = [];
   final List<String> detailCalls = [];
   final List<String> acknowledgeCalls = [];
   final List<({String sosId, String? note})> resolveCalls = [];
@@ -46,6 +49,9 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
     double? longitude,
   }) async {
     triggers.add((familyId: familyId, message: message));
+    triggerLocations.add(
+      latitude == null ? null : (lat: latitude, lng: longitude!),
+    );
     return triggerImpl?.call(familyId) ?? sosTestAlert(familyId: familyId);
   }
 

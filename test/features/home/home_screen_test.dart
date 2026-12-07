@@ -43,11 +43,18 @@ Widget _wrap([
   FakeFamilyRemoteDataSource? remote,
   bool demoMode = true,
   bool sosApi = false,
+  // A production build: SOS is resolved by the real rule (sosModeProvider),
+  // not overridden, with EYYE24_SOS_API left out.
+  bool production = false,
 ]) => ProviderScope(
   overrides: [
     ...familyTestOverrides(remote ?? FakeFamilyRemoteDataSource()),
     demoModeProvider.overrideWithValue(demoMode),
-    sosApiEnabledProvider.overrideWithValue(sosApi),
+    if (production) ...[
+      sosIsProductionBuildProvider.overrideWithValue(true),
+      sosApiFlagProvider.overrideWithValue(false),
+    ] else
+      sosApiEnabledProvider.overrideWithValue(sosApi),
     // In-memory local store (Screen Time awaits its saved consent).
     localStoreProvider.overrideWithValue(FakeLocalStore()),
   ],
@@ -297,6 +304,19 @@ void main() {
       );
     },
   );
+
+  testWidgets('production build without EYYE24_SOS_API: the card is the REAL '
+      'SOS, never the demo label, even if demo mode were on', (tester) async {
+    for (final demo in [true, false]) {
+      await tester.pumpWidget(_wrap(null, demo, false, true));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alerts your Safe Circle'), findsOneWidget);
+      expect(find.text('Demo — no real alert is sent'), findsNothing);
+      expect(find.text('Not connected yet'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets('with EYYE24_SOS_API on (demo off) the card opens the real SOS '
       'flow, which sends nothing until confirmed', (tester) async {

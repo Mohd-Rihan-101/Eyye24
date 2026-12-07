@@ -84,6 +84,20 @@ class FakeDeviceLocationService implements DeviceLocationService {
   @override
   Future<DeviceFix?> lastKnownPosition() async => lastKnown;
 
+  /// What [currentPosition] returns, unless [currentCompleter] is set (then
+  /// it waits for that, e.g. to simulate a slow fix).
+  DeviceFix? current;
+  Completer<DeviceFix?>? currentCompleter;
+
+  /// The time limit of each [currentPosition] call.
+  final List<Duration> currentPositionCalls = [];
+
+  @override
+  Future<DeviceFix?> currentPosition({required Duration timeLimit}) {
+    currentPositionCalls.add(timeLimit);
+    return currentCompleter?.future ?? Future.value(current);
+  }
+
   void emit(DeviceFix fix) => _controller?.add(fix);
 
   void fail(Object error) => _controller?.addError(error);
