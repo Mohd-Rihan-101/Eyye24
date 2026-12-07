@@ -32,7 +32,11 @@ rem Drop every earlier redirect of 10.0.2.3, then add the new one.
 adb -s %SERIAL% shell "iptables -t nat -S OUTPUT | grep 10.0.2.3/32 | sed 's/^-A /-t nat -D /' | while read r; do iptables $r; done"
 adb -s %SERIAL% shell "for p in udp tcp; do iptables -t nat -I OUTPUT -p $p -d 10.0.2.3 --dport 53 -j DNAT --to-destination %DNS%:53; done"
 
-adb -s %SERIAL% shell "ping -c 1 -W 3 eyye24.com" | findstr /c:"PING" >nul
+rem Private DNS (DNS-over-TLS, port 853) to 10.0.2.3 bypasses the port-53
+rem redirect above, so turn it off.
+adb -s %SERIAL% shell "settings put global private_dns_mode off"
+
+adb -s %SERIAL% shell "timeout 10 ping -c 1 -W 3 eyye24.com" | findstr /c:"PING" >nul
 if errorlevel 1 (
   echo DNS still not working in the emulator. Cold boot it with start_emulator.bat.
   exit /b 1

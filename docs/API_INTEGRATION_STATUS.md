@@ -130,7 +130,7 @@ Still unknown (parsed only in `lib/features/subscription/domain/payment_backend_
 6. **Subscription/payment: unknown response shapes** — verify-payment success body, payment status values after `pending`, the active `subscription` object, renewal/expiry rules (see the questions in `RAZORPAY_AUDIT.md`).
 7. **Screen Time sync** (proposal only, `SCREEN_TIME.md §5`).
 8. **Feedback submission**, and **legal content** (terms/privacy).
-9. **Account deletion**: no endpoint found. **[A]** It will likely be needed for store review.
+9. ~~Account deletion~~ — now `POST /account/delete/send-otp` + `DELETE /account/delete` `{otp, confirm: true}` (2026-12-06). Still unconfirmed: the DELETE success body (the app requires `{"success": true}`), the status code for a wrong/expired OTP, and whether a send-OTP cooldown exists.
 
 **Undocumented response bodies (the app parses defensively):** all family mutations (1, 4, 5, 8–15, 17, 18, 20, 21); the API 16 item shape; all location responses; `POST /devices/register` (partly confirmed); notification `created_at` conflict (FCM_BACKEND_CONTRACT §1.4).
 
