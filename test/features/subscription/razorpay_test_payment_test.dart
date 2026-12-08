@@ -217,10 +217,8 @@ void main() {
     test('LIVE key from the server is refused; checkout never opens', () async {
       remote.order = (_) => _orderFor(_trial, key: 'rzp_live_xyz');
       final result = await _gateway().pay(_trial, userId: _userId);
-      expect(
-        (result as PaymentFailed).message,
-        contains('No payment was started'),
-      );
+      // CHANGED 2026-12-08: wording only (was 'No payment was started').
+      expect((result as PaymentFailed).message, paymentsUnavailableMessage);
       expect(launcher.opened, isEmpty);
     });
 
@@ -257,7 +255,10 @@ void main() {
         'reconciliation', () async {
       launcher.result = const RazorpayCheckoutFailure(description: 'Declined');
       final result = await _gateway().pay(_trial, userId: _userId);
-      expect((result as PaymentFailed).message, contains('Declined'));
+      // CHANGED 2026-12-08: was contains('Declined'). The fixed app text
+      // is shown, never Razorpay's own description.
+      expect((result as PaymentFailed).message, paymentFailedMessage);
+      expect(result.message, isNot(contains('Declined')));
       expect(remote.verified, isEmpty);
       expect((await pending.read(_userId))?.orderId, 'order_plan1');
     });

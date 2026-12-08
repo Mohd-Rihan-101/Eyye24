@@ -138,7 +138,9 @@ void main() {
     test('a LIVE key is refused — no live payment can start', () {
       expect(
         check(testOrder(keyId: 'rzp_live_EXAMPLE')),
-        contains('No payment was started'),
+        // CHANGED 2026-12-08: wording only (was 'No payment was started');
+        // a refused key now gets the fixed "temporarily unavailable" text.
+        paymentsUnavailableMessage,
       );
     });
 

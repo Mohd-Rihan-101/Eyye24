@@ -61,7 +61,7 @@ final razorpaySubscriptionReconcilerProvider =
 ///  * [PaymentProvider.localDemo] -> the labelled on-device demo
 ///    (development builds only);
 ///  * [PaymentProvider.razorpay] -> Razorpay with the backend's key (test
-///    only outside production; test or live in production) — the demo is
+///    only outside production; live only in production) — the demo is
 ///    never used as a fallback;
 ///  * [PaymentProvider.unavailable] -> refuses every purchase.
 ///
@@ -113,9 +113,11 @@ class UnavailablePaymentGateway implements PlanPaymentGateway {
       );
 }
 
-/// This account's stored Razorpay order, if any. Null outside Razorpay
-/// test mode. [PendingPaymentOrder.isAwaitingConfirmation] tells the UI
-/// whether a payment for it is waiting for the backend.
+/// This account's stored Razorpay order, if any. Null when this build does
+/// not pay through Razorpay, and for a stored order whose key this build
+/// does not accept (see [PendingPaymentStore.acceptedKeyPrefixes]).
+/// [PendingPaymentOrder.isAwaitingConfirmation] tells the UI whether a
+/// payment for it is waiting for the backend.
 final pendingPaymentOrderProvider =
     FutureProvider.autoDispose<PendingPaymentOrder?>((ref) async {
       if (ref.watch(paymentProviderProvider) != PaymentProvider.razorpay) {

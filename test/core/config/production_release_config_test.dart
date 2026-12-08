@@ -68,8 +68,9 @@ void main() {
         ),
         PaymentProvider.razorpay,
       );
+      // CHANGED 2026-12-08 (production hardening): live keys only (was
+      // test or live).
       expect(allowedRazorpayKeyPrefixes(isProduction: isProduction), [
-        'rzp_test_',
         'rzp_live_',
       ]);
     });

@@ -471,10 +471,10 @@ class _CurrentPlanBanner extends StatelessWidget {
                 Text(
                   switch ((isActive, subscription.expiresAt)) {
                     (true, final expiry?) =>
-                      'Active until ${formatSubscriptionDateTime(expiry)}',
+                      'Active until ${formatSubscriptionDate(expiry)}',
                     (true, null) => 'Active',
                     (false, final expiry?) =>
-                      'Expired on ${formatSubscriptionDateTime(expiry)}. '
+                      'Expired on ${formatSubscriptionDate(expiry)}. '
                           'Choose a plan to continue.',
                     (false, null) => 'Choose a plan to continue.',
                   },

@@ -521,6 +521,15 @@ void main() {
     await _tap(tester, find.text('Subscription'));
     expect(find.text('Your current plan'), findsOneWidget);
     expect(find.textContaining('Active until'), findsOneWidget);
+    // ADDED 2026-12-08: the date is shown without a time.
+    expect(
+      find.textContaining(RegExp(r'Active until .*(AM|PM)')),
+      findsNothing,
+    );
+    expect(
+      find.textContaining(RegExp(r'Active until \d{1,2} \w{3} \d{4}$')),
+      findsOneWidget,
+    );
     expect(find.text('Continue'), findsNothing);
     await _closePlans(tester);
     expect(find.text('Subscription'), findsOneWidget);

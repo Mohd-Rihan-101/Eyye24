@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/local_store.dart';
+import '../domain/payment_provider.dart';
 import '../domain/razorpay_payment.dart';
+import 'payment_providers.dart' show isProductionBuildProvider;
 
 /// Where a pending order is in the device's view of the checkout.
 enum PendingPaymentStage {
@@ -57,7 +59,7 @@ class PendingPaymentOrder {
   /// The backend plan ID (`GET /plans` `id`) the order was created for.
   final int planId;
 
-  /// Public Razorpay key ID (`rzp_test_…`) — not a secret.
+  /// Public Razorpay key ID (`rzp_test_…` / `rzp_live_…`) — not a secret.
   final String keyId;
   final int amountPaise;
   final String currency;
@@ -139,18 +141,31 @@ class PendingPaymentOrder {
 /// One pending order per account, keyed by the account's server ID, in
 /// flutter_secure_storage (via [LocalStore]).
 class PendingPaymentStore {
-  const PendingPaymentStore(this._store);
+  const PendingPaymentStore(this._store, {this.acceptedKeyPrefixes});
 
   final LocalStore _store;
 
+  /// Key prefixes this build may use (`allowedRazorpayKeyPrefixes`). A
+  /// stored order with any other key — e.g. a `rzp_test_` order left by an
+  /// earlier internal build, read by a production build — is deleted and
+  /// reported as none: it is never reused, never reconciled and never
+  /// shown. Null accepts every key.
+  final List<String>? acceptedKeyPrefixes;
+
   static String keyFor(int userId) => 'eyye24_pending_razorpay_order_$userId';
 
-  /// A malformed record is deleted and reported as none.
+  /// A malformed record, or one whose key this build does not accept, is
+  /// deleted and reported as none.
   Future<PendingPaymentOrder?> read(int userId) async {
     final raw = await _store.read(keyFor(userId));
     if (raw == null) return null;
     final order = PendingPaymentOrder.tryParse(raw);
-    if (order == null) await _store.delete(keyFor(userId));
+    final accepted = acceptedKeyPrefixes;
+    if (order == null ||
+        (accepted != null && !accepted.any(order.keyId.startsWith))) {
+      await _store.delete(keyFor(userId));
+      return null;
+    }
     return order;
   }
 
@@ -179,5 +194,10 @@ class PendingPaymentStore {
 }
 
 final pendingPaymentStoreProvider = Provider<PendingPaymentStore>(
-  (ref) => PendingPaymentStore(ref.watch(localStoreProvider)),
+  (ref) => PendingPaymentStore(
+    ref.watch(localStoreProvider),
+    acceptedKeyPrefixes: allowedRazorpayKeyPrefixes(
+      isProduction: ref.watch(isProductionBuildProvider),
+    ),
+  ),
 );

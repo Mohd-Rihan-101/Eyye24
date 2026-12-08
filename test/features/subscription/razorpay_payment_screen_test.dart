@@ -10,6 +10,7 @@ import 'package:eyye24_app/features/auth/presentation/providers/auth_providers.d
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/subscription/data/local_subscription_repository.dart';
 import 'package:eyye24_app/features/subscription/data/payment_providers.dart';
+import 'package:eyye24_app/features/subscription/data/razorpay_test_payment_gateway.dart';
 import 'package:eyye24_app/features/subscription/domain/payment_provider.dart';
 import 'package:eyye24_app/features/subscription/data/pending_payment_store.dart';
 import 'package:eyye24_app/features/subscription/domain/razorpay_payment.dart';
@@ -150,7 +151,10 @@ void main() {
         const RazorpayCheckoutFailure(description: 'Card declined');
     await _tap(tester, find.text('Pay Now'));
 
-    expect(find.textContaining('Card declined'), findsOneWidget);
+    // CHANGED 2026-12-08: expected Razorpay's 'Card declined' on screen.
+    // Only the fixed app text is shown now.
+    expect(find.text(paymentFailedMessage), findsOneWidget);
+    expect(find.textContaining('Card declined'), findsNothing);
     expect(find.text('Retry Payment'), findsOneWidget);
     expect(find.text('Payment Successful'), findsNothing);
     expect(remote.verified, isEmpty);

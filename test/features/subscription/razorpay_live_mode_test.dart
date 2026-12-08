@@ -61,7 +61,9 @@ Map<String, dynamic> realActiveCurrent({
   },
 };
 
-const _productionPrefixes = ['rzp_test_', 'rzp_live_'];
+// CHANGED 2026-12-08 (production hardening): production accepts LIVE keys
+// only (was test or live).
+const _productionPrefixes = ['rzp_live_'];
 
 void main() {
   // -------------------------------------------------------------------------
@@ -151,11 +153,9 @@ void main() {
 
   // -------------------------------------------------------------------------
   group('key prefixes', () {
-    test('production accepts test or live; other builds test only', () {
-      expect(
-        allowedRazorpayKeyPrefixes(isProduction: true),
-        _productionPrefixes,
-      );
+    // CHANGED 2026-12-08: was "production accepts test or live".
+    test('production accepts live only; other builds test only', () {
+      expect(allowedRazorpayKeyPrefixes(isProduction: true), ['rzp_live_']);
       expect(allowedRazorpayKeyPrefixes(isProduction: false), ['rzp_test_']);
     });
 
@@ -165,9 +165,13 @@ void main() {
       allowedKeyPrefixes: prefixes,
     );
 
-    test('production: rzp_live_ and rzp_test_ accepted', () {
+    // CHANGED 2026-12-08: was "production: rzp_live_ and rzp_test_
+    // accepted". A test key in production is now refused.
+    test('production: rzp_live_ accepted; rzp_test_ refused with the fixed '
+        '"temporarily unavailable" text', () {
       expect(check(_liveKey, _productionPrefixes), isNull);
-      expect(check(testKeyId, _productionPrefixes), isNull);
+      expect(check(testKeyId, _productionPrefixes), paymentsUnavailableMessage);
+      expect(paymentsUnavailableMessage, contains('No payment was taken'));
     });
 
     test('production: any other prefix is refused', () {
@@ -300,9 +304,28 @@ void main() {
       expect((result as PaymentConfirmed).isTestMode, isFalse);
     });
 
-    test('test key: the confirmation IS test mode', () async {
+    // CHANGED 2026-12-08: was "test key: the confirmation IS test mode"
+    // under production rules. Production now refuses a test key; the
+    // test-mode confirmation is kept below under development rules.
+    test('test key in production: refused before checkout with the fixed '
+        'text; nothing stored, nothing verified, nothing activated', () async {
+      remote.onCreateOrder = (_) => testOrder(keyId: testKeyId);
       final result = await gateway().pay(testTrialPlan, userId: 7);
+      expect(result, isA<PaymentFailed>());
+      expect((result as PaymentFailed).message, paymentsUnavailableMessage);
+      expect(launcher.opened, isEmpty);
+      expect(remote.verified, isEmpty);
+      expect(remote.currentReads, 0);
+      expect(await pending.read(7), isNull);
+    });
+
+    test('development rules: a test key still pays, and the confirmation IS '
+        'test mode', () async {
+      final result = await gateway(
+        prefixes: const ['rzp_test_'],
+      ).pay(testTrialPlan, userId: 7);
       expect((result as PaymentConfirmed).isTestMode, isTrue);
+      expect(launcher.opened.single.toOptions()['key'], testKeyId);
     });
 
     test('unknown prefix in production: refused, no checkout, nothing '
@@ -425,6 +448,7 @@ void main() {
       required bool production,
       String initial = RoutePaths.securityPayment,
       FakeLocalStore? store,
+      FakeCheckoutLauncher? launcher,
       void Function(FakeSubscriptionPaymentRemote r)? backend,
     }) {
       remote = FakeSubscriptionPaymentRemote()..onCurrent = (_) => null;
@@ -438,7 +462,7 @@ void main() {
           paymentProviderProvider.overrideWithValue(PaymentProvider.razorpay),
           subscriptionPaymentRemoteDataSourceProvider.overrideWithValue(remote),
           razorpayCheckoutLauncherProvider.overrideWithValue(
-            FakeCheckoutLauncher(),
+            launcher ?? FakeCheckoutLauncher(),
           ),
           razorpayConfirmSleepProvider.overrideWithValue((_) async {}),
         ],
@@ -499,16 +523,36 @@ void main() {
       expect(find.text('Pay Now'), findsOneWidget);
     });
 
-    testWidgets('production, stored order with a TEST key: test notice', (
-      tester,
-    ) async {
+    // CHANGED 2026-12-08: was "production, stored order with a TEST key:
+    // test notice". Production now drops such an order (e.g. one left by
+    // the 1.0.0+2 internal build) and shows nothing test-related.
+    testWidgets('production, stored order with a TEST key: dropped, no test '
+        'notice, no "being confirmed", Pay Now enabled', (tester) async {
       final store = FakeLocalStore();
-      await PendingPaymentStore(
-        store,
-      ).save(testAuthUserComplete.id, storedOrder(testKeyId));
+      await PendingPaymentStore(store).save(
+        testAuthUserComplete.id,
+        PendingPaymentOrder(
+          orderId: testOrderId,
+          planId: 1,
+          keyId: testKeyId,
+          amountPaise: 100,
+          currency: 'INR',
+          createdAt: _now,
+          stage: PendingPaymentStage.submitted,
+        ),
+      );
       await tester.pumpWidget(app(production: true, store: store));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('razorpay-test-mode')), findsOneWidget);
+      expect(find.byKey(const ValueKey('razorpay-test-mode')), findsNothing);
+      expect(find.textContaining('TEST MODE'), findsNothing);
+      expect(find.byKey(const ValueKey('payment-pending')), findsNothing);
+      expect(find.text('Check Payment Status'), findsNothing);
+      expect(
+        await store.read(PendingPaymentStore.keyFor(testAuthUserComplete.id)),
+        isNull,
+      );
+      // Nobody asks the server about a test order in production.
+      expect(remote.statusChecks, isEmpty);
     });
 
     testWidgets('production, stored order with a LIVE key: nothing '
@@ -553,10 +597,12 @@ void main() {
       expect(find.text('Valid until'), findsOneWidget);
     });
 
-    testWidgets('test-key payment success: TEST MODE badge and test texts', (
-      tester,
-    ) async {
-      await tester.pumpWidget(app(production: true));
+    // CHANGED 2026-12-08: ran with production: true. Production no longer
+    // accepts a test key, so the test-mode success screen is a development
+    // build feature; the production side is covered by the test below.
+    testWidgets('development, test-key payment success: TEST MODE badge and '
+        'test texts', (tester) async {
+      await tester.pumpWidget(app(production: false));
       await tester.pumpAndSettle();
       // The app has loaded "no plan" first; the server is active afterwards.
       container.read(subscriptionStatusProvider);
@@ -568,6 +614,31 @@ void main() {
       expect(find.text('Payment Successful'), findsOneWidget);
       expect(find.text('TEST MODE'), findsOneWidget);
       expect(find.text('Amount (test)'), findsOneWidget);
+    });
+
+    testWidgets('production, backend returns a TEST key: fixed "temporarily '
+        'unavailable" text, no checkout, no success, no test texts', (
+      tester,
+    ) async {
+      final launcher = FakeCheckoutLauncher();
+      await tester.pumpWidget(
+        app(
+          production: true,
+          launcher: launcher,
+          backend: (r) => r..onCreateOrder = (_) => testOrder(keyId: testKeyId),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Pay Now'));
+
+      expect(find.text(paymentsUnavailableMessage), findsOneWidget);
+      expect(launcher.opened, isEmpty);
+      expect(remote.verified, isEmpty);
+      expect(find.text('Payment Successful'), findsNothing);
+      expect(find.textContaining('TEST MODE'), findsNothing);
+      expect(find.textContaining('test'), findsNothing);
+      // Retry is offered (the backend may be switched to live meanwhile).
+      expect(find.text('Retry Payment'), findsOneWidget);
     });
 
     testWidgets('409: calm notice, no error text, Pay Now disabled', (

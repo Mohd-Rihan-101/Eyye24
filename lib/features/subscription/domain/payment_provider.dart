@@ -8,7 +8,7 @@ enum PaymentProvider {
   /// Razorpay Standard Checkout with the key the backend returns from
   /// create-order. Which key prefixes are accepted depends on the build
   /// (see `allowedRazorpayKeyPrefixes`): `rzp_test_` only outside
-  /// production; `rzp_test_` or `rzp_live_` in production.
+  /// production; `rzp_live_` only in production.
   razorpay,
 
   /// Payments cannot run in this build (unsupported platform). Purchases
@@ -28,6 +28,9 @@ enum PaymentProvider {
 ///  3. Not production, requested on a platform the plugin doesn't support
 ///     (web, desktop) -> unavailable.
 ///  4. Otherwise -> [PaymentProvider.razorpay] (test keys only).
+///
+/// In production the Razorpay path accepts live keys only (see
+/// [allowedRazorpayKeyPrefixes]).
 PaymentProvider resolvePaymentProvider({
   required bool razorpayTestRequested,
   required bool isProduction,
@@ -44,8 +47,17 @@ PaymentProvider resolvePaymentProvider({
 }
 
 /// Razorpay key-id prefixes this build accepts from the backend's
-/// create-order `data.key`. Production: test or live. Every other build:
-/// test only. Any other prefix is always refused. Pure, so it is
+/// create-order `data.key`, and for a pending order stored on the device.
+/// Production: LIVE only — a `rzp_test_` key there would open a test
+/// checkout and could pass a test payment off as a real one, so it is
+/// refused before checkout with [paymentsUnavailableMessage]. Every other
+/// build: test only. Any other prefix is always refused. Pure, so it is
 /// unit-tested.
 List<String> allowedRazorpayKeyPrefixes({required bool isProduction}) =>
-    isProduction ? const ['rzp_test_', 'rzp_live_'] : const ['rzp_test_'];
+    isProduction ? const ['rzp_live_'] : const ['rzp_test_'];
+
+/// Shown when the backend's key is not one this build may use (in
+/// production: anything but a live key). Fixed text — never the server's.
+const String paymentsUnavailableMessage =
+    'Payments are temporarily unavailable. No payment was taken. Please '
+    'try again later.';
