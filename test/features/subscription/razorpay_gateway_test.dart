@@ -225,10 +225,8 @@ void main() {
         () async {
           remote.onCreateOrder = (_) => testOrder(keyId: 'rzp_live_EXAMPLE');
           final result = await pay();
-          expect(
-            (result as PaymentFailed).message,
-            contains('No payment was started'),
-          );
+          // CHANGED 2026-12-08: wording only (was 'No payment was started').
+          expect((result as PaymentFailed).message, paymentsUnavailableMessage);
           expect(launcher.opened, isEmpty);
           expect(store.values, isEmpty, reason: 'never saved for reuse');
         },
@@ -240,12 +238,16 @@ void main() {
         expect(launcher.opened, isEmpty);
       });
 
-      test('checkout failure -> failed with Razorpay reason; never verified; '
-          'order KEPT (a late UPI capture is still reconciled)', () async {
+      // CHANGED 2026-12-08: expected Razorpay's own reason in the message.
+      // Only the fixed app text is shown now (no raw external text).
+      test('checkout failure -> failed with the fixed text (never Razorpay\'s '
+          'own reason); never verified; order KEPT (a late UPI capture is '
+          'still reconciled)', () async {
         launcher.result = (_) =>
             const RazorpayCheckoutFailure(description: 'Card declined');
         final result = await pay();
-        expect((result as PaymentFailed).message, contains('Card declined'));
+        expect((result as PaymentFailed).message, paymentFailedMessage);
+        expect(result.message, isNot(contains('Card declined')));
         expect(remote.verified, isEmpty);
         expect(remote.currentReads, 0);
         final kept = await pending.read(_userId);

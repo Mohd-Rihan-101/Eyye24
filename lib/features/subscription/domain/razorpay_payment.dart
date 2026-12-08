@@ -11,6 +11,8 @@
 /// [FormatException], never a guessed value.
 library;
 
+import 'payment_provider.dart';
+
 /// Razorpay key IDs: `rzp_test_…` (test mode) or `rzp_live_…` (live). The
 /// key always comes from the backend (create-order `data.key`); which
 /// prefixes a build accepts is decided by `allowedRazorpayKeyPrefixes`.
@@ -93,7 +95,8 @@ class RazorpayOrder {
   final String? customerName;
   final String? customerMobile;
 
-  /// A Razorpay TEST key: no real money moves. Drives the test-mode texts.
+  /// A Razorpay TEST key: no real money moves. Drives the test-mode texts
+  /// outside production (production never accepts a test key).
   bool get isTestKey => keyId.startsWith(razorpayTestKeyPrefix);
 }
 
@@ -114,9 +117,10 @@ String? validateRazorpayOrder(
   List<String> allowedKeyPrefixes = const [razorpayTestKeyPrefix],
 }) {
   if (!allowedKeyPrefixes.any(order.keyId.startsWith)) {
-    // Not a key this build may use (e.g. a live key in a development
-    // build, or an unknown prefix anywhere): no payment can start.
-    return 'Payment is unavailable right now. No payment was started.';
+    // Not a key this build may use (a test key in production, a live key
+    // in a development build, or an unknown prefix anywhere): no checkout
+    // opens and the user gets the fixed "temporarily unavailable" text.
+    return paymentsUnavailableMessage;
   }
   if (!order.orderId.startsWith(razorpayOrderIdPrefix)) {
     return 'Payment could not be started. Please try again.';

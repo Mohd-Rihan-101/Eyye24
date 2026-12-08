@@ -18,6 +18,11 @@ const String paymentConfirmingMessage =
     'We’re confirming your payment with the server. This can take a '
     'minute — please don’t pay again. You can check the status below.';
 
+/// Shown when Razorpay Checkout reports a failed payment.
+const String paymentFailedMessage =
+    'The payment didn’t go through. Your plan was not activated — you can '
+    'try again.';
+
 /// Razorpay Standard Checkout with the key the backend returns (test or
 /// live — the class name is historical).
 ///
@@ -77,7 +82,7 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
   final List<Duration> _confirmDelays;
 
   /// Key prefixes this build accepts from create-order (default: test
-  /// only; production: test or live — see `allowedRazorpayKeyPrefixes`).
+  /// only; production: live only — see `allowedRazorpayKeyPrefixes`).
   final List<String> _allowedKeyPrefixes;
 
   /// Orders created in this app session, with their prefill details, so a
@@ -139,12 +144,10 @@ class RazorpayTestPaymentGateway implements PlanPaymentGateway {
     switch (checkout) {
       case RazorpayCheckoutCancelled():
         return const PaymentCancelled();
-      case RazorpayCheckoutFailure(:final description):
-        return PaymentFailed(
-          'The payment didn’t go through'
-          '${description == null ? '' : ': $description'}. Your plan was '
-          'not activated — you can try again.',
-        );
+      case RazorpayCheckoutFailure():
+        // A fixed text: Razorpay's own description (bank/gateway wording)
+        // is never shown.
+        return const PaymentFailed(paymentFailedMessage);
       case RazorpayCheckoutExternalWallet(:final walletName):
         return PaymentFailed(
           '${walletName ?? 'That wallet'} can’t be used for this payment. '

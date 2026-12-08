@@ -26,9 +26,10 @@ import '../widgets/subscription_widgets.dart';
 ///  * RAZORPAY (`EYYE24_RAZORPAY_TEST=true` in development; always in
 ///    production): Pay Now asks the backend for an order and opens Razorpay
 ///    Standard Checkout with the backend's key. The "TEST MODE" notice is
-///    shown only for a `rzp_test_` key (always outside production); nothing
-///    test-related for a live key. Only a backend-verified, backend-active
-///    subscription leads to Payment Success; a failure offers Retry, a
+///    shown only outside production (test keys only there); production
+///    accepts live keys only and shows nothing test-related. Only a
+///    backend-verified, backend-active subscription leads to Payment
+///    Success; a failure offers Retry, a
 ///    cancel stays here, an unconfirmed payment offers "Check Payment
 ///    Status", and a 409 (plan already active) shows a calm notice.
 ///  * UNAVAILABLE (unsupported platform): Pay is disabled with a notice.
@@ -106,14 +107,11 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final awaitingConfirmation =
         isRazorpay &&
         (purchase.isPending || (pendingOrder?.isAwaitingConfirmation ?? false));
-    // Test-mode texts only for a TEST key. Outside production only test
-    // keys are accepted, so they always apply there. In production the key
-    // is known once an order exists (the stored order keeps its public key
-    // id); a live key — or no order yet — shows nothing test-related.
-    final showTestNotice =
-        isRazorpay &&
-        (!ref.watch(isProductionBuildProvider) ||
-            (pendingOrder?.toOrder().isTestKey ?? false));
+    // Test-mode texts only where test keys are used: outside production
+    // only test keys are accepted, so they always apply there. Production
+    // accepts live keys only (a stored test-key order is dropped), so it
+    // never shows anything test-related.
+    final showTestNotice = isRazorpay && !ref.watch(isProductionBuildProvider);
 
     return PopScope(
       canPop: !purchase.isProcessing,

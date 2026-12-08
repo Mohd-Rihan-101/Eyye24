@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
 import '../../data/local_subscription_repository.dart';
+import '../../data/payment_providers.dart';
 import '../../domain/plan_option.dart';
 import '../providers/plan_purchase_controller.dart';
 import '../providers/subscription_status_provider.dart';
@@ -20,12 +21,12 @@ import '../widgets/subscription_widgets.dart';
 ///
 /// Shows only what the BACKEND reported — the active subscription in
 /// [subscriptionStatusProvider] (`is_active: true`): plan, member limit,
-/// start, expiry and the transaction ID. If no such active subscription is
-/// present it shows no success at all. The "TEST MODE" badge and the "no
-/// real money" texts appear only when the payment used a `rzp_test_` key
-/// ([PlanPurchaseState.lastPaymentWasTest]); nothing test-related for a
-/// live key. Back and "Continue to Home" both go Home (never back into
-/// Payment).
+/// start and expiry (dates only, see [formatSubscriptionDate]) and the
+/// transaction ID. If no such active subscription is present it shows no
+/// success at all. The "TEST MODE" badge and the "no real money" texts
+/// appear only outside production, when the payment used a `rzp_test_` key
+/// ([PlanPurchaseState.lastPaymentWasTest]); never in production. Back and
+/// "Continue to Home" both go Home (never back into Payment).
 class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
   const ConfirmedPaymentSuccessScreen({super.key});
 
@@ -34,7 +35,10 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
     final userId = ref.watch(authSessionProvider.select((s) => s.user?.id));
     final subscription = ref.watch(subscriptionStatusProvider).value;
     final now = ref.read(subscriptionClockProvider)();
-    final isTest = ref.watch(planPurchaseProvider).lastPaymentWasTest;
+    // Production accepts live keys only, so it never shows test texts.
+    final isTest =
+        !ref.watch(isProductionBuildProvider) &&
+        ref.watch(planPurchaseProvider).lastPaymentWasTest;
     final confirmed =
         userId != null &&
             subscription != null &&
@@ -118,12 +122,12 @@ class ConfirmedPaymentSuccessScreen extends ConsumerWidget {
                     if (confirmed.startedAt case final started?)
                       SummaryRow(
                         label: 'Started',
-                        value: formatSubscriptionDateTime(started),
+                        value: formatSubscriptionDate(started),
                       ),
                     if (confirmed.expiresAt case final expiry?)
                       SummaryRow(
                         label: 'Valid until',
-                        value: formatSubscriptionDateTime(expiry),
+                        value: formatSubscriptionDate(expiry),
                       )
                     else if (confirmed.durationDays case final days?)
                       SummaryRow(

@@ -8,6 +8,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
+import '../../data/payment_providers.dart';
 import '../../domain/plan_option.dart';
 import '../providers/subscription_status_provider.dart';
 import '../utils/subscription_dates.dart';
@@ -16,12 +17,22 @@ import '../widgets/subscription_widgets.dart';
 /// Shown after a LOCAL DEMO payment. Says plainly — badge, title and
 /// notice — that it was simulated and no money was deducted, then shows
 /// the subscription just saved for this account. Back and "Continue to
-/// Home" both go Home (never back into Payment).
+/// Home" both go Home (never back into Payment). In a production build it
+/// draws nothing and redirects Home.
 class DemoPaymentSuccessScreen extends ConsumerWidget {
   const DemoPaymentSuccessScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Production never runs the demo, so this screen has nothing to show
+    // there: if it is ever reached, nothing demo-related is drawn and the
+    // user is sent Home.
+    if (ref.watch(isProductionBuildProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go(RoutePaths.home);
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
     final subscription = ref.watch(subscriptionStatusProvider).value;
 
     return PopScope(
