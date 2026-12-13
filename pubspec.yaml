@@ -48,6 +48,7 @@ dependencies:
   path: ^1.9.1
   connectivity_plus: ^7.3.1
   razorpay_flutter: 1.4.7
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

@@ -7,7 +7,7 @@ Details: `PROJECT_OVERVIEW.md`, `IMPLEMENTED_FEATURES.md`, `API_INTEGRATION_STAT
 EYYE24 is a family-safety Flutter app (Android first; iOS not yet buildable). Users sign in with mobile + OTP, then create or join a Safe Circle (family). Inside it: live location on Google Maps, SOS alerts, FCM push, Screen Time and plans. The backend is a separate Laravel API at `https://eyye24.com/api/v1` with Sanctum bearer tokens. Our job is the Flutter client and API integration.
 
 ## Stack (verified)
-Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 18 · Dio 5 via `ApiClient` · flutter_secure_storage (token **and** local prefs; there is **no shared_preferences**) · sqflite (location queue) · geolocator 14 · google_maps_flutter · firebase_messaging + flutter_local_notifications · connectivity_plus · image_picker · razorpay_flutter 1.4.7 (uncommitted). Not present: url_launcher, package_info, device_info, json codegen.
+Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 18 · Dio 5 via `ApiClient` · flutter_secure_storage (token **and** local prefs; there is **no shared_preferences**) · sqflite (location queue) · geolocator 14 · google_maps_flutter · firebase_messaging + flutter_local_notifications · connectivity_plus · image_picker · razorpay_flutter 1.4.7 (uncommitted). url_launcher (Call/WhatsApp only). Not present: package_info, device_info, json codegen.
 
 ## Architecture rules (follow these)
 - Feature-first: `lib/features/<f>/{data,domain,presentation/{providers,screens,widgets,utils}}`. Shared code is in `lib/core/`.
@@ -44,7 +44,7 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Lost Phone | Device list behind flag. Ring/Track missing |
 | Special Ring | Sample data only |
 | Safety Reminder | In-memory UI only. Safety-check client unused |
-| Call/WhatsApp | Members from API. No dialer (no url_launcher) |
+| Call/WhatsApp | Real active members of all circles (`GET /families/{id}/members`, 3 at a time, merged, 2-minute in-memory reuse). Opens the dialer / `wa.me` through `url_launcher`; never places a call. No sample data in any build. Branch `feature/real-family-contacts`, **not yet run on a phone**. See `FAMILY_CONTACTS_AUDIT.md` |
 | Screen Time | Android local only. iOS not in Xcode. No backend |
 | Subscription | Plans from `GET /plans`. **Production builds: Razorpay only** (backend key `rzp_test_` or `rzp_live_`; demo unreachable; test-mode texts only for a test key; 409 from create-order handled). Development: labelled demo by default, Razorpay test with `EYYE24_RAZORPAY_TEST`. `is_active` from `GET /subscriptions/current` is the only source of truth. Live work on branch `feature/razorpay-live`, uncommitted, **not yet run live**. See `RAZORPAY_TEST_INTEGRATION.md`, `RAZORPAY_AUDIT.md` |
 | Settings/Help/Feedback/About/Legal | Local UI. Feedback not sent. Legal is an outline |

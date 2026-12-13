@@ -24,7 +24,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 | 13 | Lost Phone | **Partially implemented** (list behind flag; ring/track missing) | `GET /devices` | Sample preview |
 | 14 | Special Ring | **UI only** (sample devices) | none | Sample |
 | 15 | Safety Reminder | **UI only** (in-memory) | safety-check client exists, unused | Local |
-| 16 | Call / WhatsApp family | **Partially implemented** (members from API; no dialer hand-off) | via family members | On |
+| 16 | Call / WhatsApp family | **API integrated**, not yet tested on a phone | via family members | On |
 | 17 | Screen Time | **Partially implemented** (Android local only; iOS not integrated; no backend) | none | On (Android) |
 | 18 | Subscription & payment | **Partially implemented** (local demo default; Razorpay test **uncommitted**, backend 404) | 4 proposed endpoints | Demo |
 | 19 | Settings / Help / Feedback / About / Legal | **UI only** (local); feedback not sent; legal is an outline | none | On |
@@ -123,9 +123,9 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 - `SafetyReminderController` holds settings in memory only: nothing is saved, synced or scheduled. Home shows a card for it.
 - `SafetyCheckRemoteDataSource` (`POST /families/{id}/safety-check`) exists behind `EYYE24_SAFETY_CHECK_API` and is not used by any screen.
 
-## 16. Call / WhatsApp — Partially implemented
-- Lists Safe Circle members that have a mobile number, or labelled sample contacts when there are none.
-- No `url_launcher`: `contactLauncherProvider` reports "not handed off" and the UI copies the number instead.
+## 16. Call / WhatsApp — API integrated, not yet tested on a phone
+- Lists the active members of all the user's circles, once each and never the user. Members without a usable number are listed without a button. No sample data in any build.
+- Opens the phone dialer (`tel:`) or a WhatsApp chat (`wa.me`) through `url_launcher`. It never places a call or sends a message. Details: `FAMILY_CONTACTS_AUDIT.md`.
 
 ## 17. Screen Time — Partially implemented
 - **Android:** consent screen → Usage Access → `UsageStatsManager` events aggregated in Dart. Daily view, 7-day report and daily limit status. Local snapshot per user. Emulator-verified only [D].

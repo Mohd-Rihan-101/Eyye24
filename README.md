@@ -235,7 +235,7 @@ production-ready. Current state per feature:
 | --- | --- |
 | Safety reminder | Reminder screen and Home card. Settings are held in memory only — not saved, not sent to a backend, and no real reminder notification is scheduled |
 | Location | Consent, permission and tracking-mode screens. The family map is a placeholder — the app has no location source and live tracking is not implemented |
-| Call / Message Family | Lists Safe Circle members that have a mobile number (from the Family API), or clearly labelled sample contacts if there are none. Calling and messaging are not connected yet — the app says so instead of placing a call |
+| Call / Message Family | Lists the active members of all your Safe Circles (from the Family API) and opens the phone dialer or a WhatsApp chat. It never places a call or sends a message itself |
 | Special Ring, Lost Phone | Screens work on a fixed list of sample devices; no device API exists yet |
 | Subscription & payment | UI flow only; Razorpay is the intended gateway but no payment SDK, keys or API calls are integrated |
 | Settings | Preferences, permissions, help, about, feedback and legal pages. Feedback is kept on the device and not sent anywhere; legal pages show a labelled outline, not final legal text |

@@ -1,66 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../family/presentation/providers/family_controller.dart';
-import '../../domain/family_contact.dart';
+import '../../../../core/demo/demo_mode.dart';
 
-/// SAMPLE DATA — shown only while the Safe Circle has no other member with
-/// a mobile number, so the Call/Message screens are testable. Not real
-/// people or numbers.
-const _sampleContacts = [
-  FamilyContact(
-    id: 'sample-contact-1',
-    name: 'Ayesha Khan',
-    relationship: 'Mother',
-    mobileNumber: '+91 98765 43210',
-  ),
-  FamilyContact(
-    id: 'sample-contact-2',
-    name: 'Imran Khan',
-    relationship: 'Father',
-    mobileNumber: '+91 98765 43211',
-  ),
-  FamilyContact(
-    id: 'sample-contact-3',
-    name: 'Sara Khan',
-    relationship: 'Sister',
-    mobileNumber: '+91 98765 43212',
-  ),
-];
+/// Made-up names for the SIMULATED map (`FamilyMapScreen` with
+/// `EYYE24_LOCATION_API=false` in demo mode).
+class DemoMapPeople {
+  const DemoMapPeople(this.contacts);
 
-/// Family members the user can call or message.
+  final List<({String id, String name})> contacts;
+}
+
+/// SAMPLE DATA for the simulated map ONLY. Empty unless [demoModeProvider]
+/// is on, which it never is with `APP_ENV=production`.
 ///
-/// Uses the existing local [familyProvider] members (other than the user)
-/// that have a mobile number; falls back to clearly-flagged sample contacts
-/// when there are none. Reads only — it never changes family state.
-final familyContactsProvider = Provider<FamilyContacts>((ref) {
-  final members = ref.watch(familyProvider).primaryGroup?.members ?? const [];
-  final contacts = [
-    for (final member in members)
-      if (!member.isCurrentUser && member.mobileNumber != null)
-        FamilyContact(
-          id: member.id,
-          name: member.displayName,
-          relationship: member.relationship ?? 'Family member',
-          mobileNumber: member.mobileNumber!,
-        ),
-  ];
-  if (contacts.isNotEmpty) return FamilyContacts(contacts: contacts);
-  return const FamilyContacts(contacts: _sampleContacts, isSample: true);
+/// Call Family / Message Family must not use this: they show real members
+/// from `familyContactListProvider` in every build.
+final familyContactsProvider = Provider<DemoMapPeople>((ref) {
+  if (!ref.watch(demoModeProvider)) return const DemoMapPeople([]);
+  return const DemoMapPeople([
+    (id: 'sample-contact-1', name: 'Ayesha Khan'),
+    (id: 'sample-contact-2', name: 'Imran Khan'),
+    (id: 'sample-contact-3', name: 'Sara Khan'),
+  ]);
 });
-
-/// Hands a call/WhatsApp action to the device. Returns false when it could
-/// not be handed off.
-typedef ContactActionLauncher =
-    Future<bool> Function(ContactAction action, FamilyContact contact);
-
-/// The single seam for real dialer/WhatsApp hand-off.
-///
-/// The project has no launcher package yet, so the default reports "not
-/// handed off" and the UI falls back to copying the number. To make the
-/// buttons open the dialer/WhatsApp, override or replace this provider
-/// (e.g. with `url_launcher`: `tel:` / `https://wa.me/<number>`) — no
-/// screen changes are needed.
-final contactActionLauncherProvider = Provider<ContactActionLauncher>(
-  (ref) =>
-      (action, contact) async => false,
-);
