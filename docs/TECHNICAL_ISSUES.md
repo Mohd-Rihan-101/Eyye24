@@ -22,7 +22,7 @@ Every item was verified in source or config unless it is marked [D] (from docs) 
 | 2.2 | Medium | **Location history / trail is not implemented** (no endpoint known). |
 | 2.3 | Medium | **Special Ring** uses sample data. **Lost Phone** Ring/Track are disabled. No device-action APIs exist. |
 | 2.4 | Medium | **Safety Reminder** is in memory only: lost on restart, never scheduled. The safety-check API client has no UI. |
-| 2.5 | Medium | **Call/WhatsApp** cannot place a call: there is no `url_launcher`, so the UI copies the number. |
+| 2.5 | Resolved in code | **Call/WhatsApp** always showed sample contacts, in production too, and could not open the dialer. Fixed 2026-12-13 on `feature/real-family-contacts`; phone test pending (`FAMILY_CONTACTS_AUDIT.md` §12). |
 | 2.6 | Medium | **Subscription:** plans come from `GET /plans`. Production builds pay only through Razorpay (test or live key from the backend); the demo is unreachable there. The `/subscriptions/current` shape and the create-order 409 are confirmed and handled. Still open: the verify-payment success body and the payment status values after `pending` are **unknown**, parsed only in `domain/payment_backend_contract.dart`. Development builds without `EYYE24_RAZORPAY_TEST` still use the labelled on-device demo. |
 | 2.7 | Medium | **Notification inbox** stays empty: the backend creates no records. Acknowledge (API 9) has no caller. Preferences sync is behind a flag. |
 | 2.8 | Low | **Feedback** is stored locally and never sent. **Legal pages** are outlines. |

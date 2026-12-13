@@ -32,7 +32,7 @@ The app is **in development and not released**. No feature has been signed off a
 | Payments | `razorpay_flutter` 1.4.7 (pinned) | **Uncommitted**, test mode only, behind a flag |
 | Dev | `flutter_lints` ^6, `flutter_launcher_icons`, `sqflite_common_ffi` (tests) | |
 
-Not present (don't assume they exist): `url_launcher`, `package_info_plus`, `device_info_plus`, `shared_preferences`, `freezed`/`json_serializable`, `intl`. JSON parsing is hand-written in each domain model.
+`url_launcher` is used only by the Call / WhatsApp screens. Not present (don't assume they exist): `package_info_plus`, `device_info_plus`, `shared_preferences`, `freezed`/`json_serializable`, `intl`. JSON parsing is hand-written in each domain model.
 
 Native code:
 - `android/.../MainActivity.kt`: channel `com.eyye24.app/device_info` (battery level, has-Maps-key).
@@ -103,7 +103,7 @@ Preset files: `dart_defines/client_demo.json`, `production.json`, `live_sos.json
 | `auth` | Splash/session restore, mobile-number login, OTP, profile setup, logout, logout hooks |
 | `profile` | Profile view/edit, photo picker, `POST /profile` |
 | `family` | Safe Circle: families, members, invitations, join codes, join requests, onboarding create/join |
-| `family_contact` | Call / WhatsApp contact lists built from family members |
+| `family_contact` | Call / WhatsApp screens: the real active members of all circles, opened in the dialer or WhatsApp |
 | `home` | Dashboard tab (SOS card, safety status, Safe Circle summary, quick actions, reminder card) |
 | `location` | Live tracking controller, offline queue + sync, Google Map tab, sharing settings, onboarding permission/mode/consent screens |
 | `sos` | Live SOS (flagged) and local SOS demo; alert details/ack/resolve |

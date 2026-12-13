@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,12 +7,19 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_feature_placeholder.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/app_screen_intro.dart';
+import '../../../auth/presentation/providers/auth_session_controller.dart';
+import '../../../family/presentation/providers/family_controller.dart';
+import '../../../family/presentation/providers/family_state.dart';
+import '../../domain/contact_phone.dart';
 import '../../domain/family_contact.dart';
-import '../providers/family_contacts_provider.dart';
+import '../providers/contact_launcher.dart';
+import '../providers/family_contact_list_provider.dart';
 
 /// Per-action copy and accent so Call and WhatsApp share one layout but
 /// stay visually distinct (brand red for calls, green for WhatsApp).
@@ -39,7 +45,7 @@ extension _ContactActionStyle on ContactAction {
   };
 
   String get confirmLabel => switch (this) {
-    ContactAction.call => 'Call Now',
+    ContactAction.call => 'Open Dialer',
     ContactAction.whatsapp => 'Open WhatsApp',
   };
 
@@ -49,12 +55,18 @@ extension _ContactActionStyle on ContactAction {
   };
 
   String get handOffUnavailable => switch (this) {
-    ContactAction.call =>
-      "Couldn't open the phone dialer from here. Number copied — paste it "
-          'in your dialer.',
+    ContactAction.call => "Couldn't open the phone dialer on this phone.",
     ContactAction.whatsapp =>
-      "Couldn't open WhatsApp from here. Number copied — paste it in "
-          'WhatsApp.',
+      "Couldn't open WhatsApp. Check that it is installed on this phone.",
+  };
+
+  /// Why there is no button for a number this action can't use.
+  String unavailableReason(ContactPhone phone) => switch (phone.kind) {
+    ContactPhoneKind.missing => 'No phone number',
+    ContactPhoneKind.invalid => 'Phone number not valid',
+    // Only WhatsApp: the dialer can still use such a number.
+    ContactPhoneKind.withoutCountryCode ||
+    ContactPhoneKind.international => 'Country code missing',
   };
 
   Color get accent => switch (this) {
@@ -68,14 +80,26 @@ extension _ContactActionStyle on ContactAction {
   };
 }
 
+// Fixed texts only: these screens never show the backend's own message.
+const _offlineText =
+    'You appear to be offline. Check your internet connection and try again.';
+const _errorText = 'Could not load your family members. Please try again.';
+
+/// For the circle list, whose error doesn't say which of the two it was.
+const _circlesErrorText =
+    'Could not load your family members. Check your internet connection and '
+    'try again.';
+const _partialText = 'Some family members could not be loaded.';
+const _outdatedText = 'Could not refresh. This list may be out of date.';
+
 /// Call Family / Message Family — a communication screen, not family
 /// management (that lives in the Safe Circle screens).
 ///
-/// One layout for both [ContactAction]s. Contacts come from
-/// [familyContactsProvider]; the actual dialer/WhatsApp hand-off goes
-/// through [contactActionLauncherProvider], which is not connected yet, so
-/// confirming falls back to copying the number rather than pretending a
-/// call or chat started.
+/// One layout for both [ContactAction]s. Lists the real active members of
+/// all the user's Safe Circles ([familyContactListProvider]), with the name
+/// and relationship Group detail shows. Never sample data, in any build.
+/// The dialer/WhatsApp hand-off goes through
+/// [contactActionLauncherProvider].
 class FamilyContactsScreen extends ConsumerWidget {
   const FamilyContactsScreen({super.key, required this.action});
 
@@ -86,6 +110,8 @@ class FamilyContactsScreen extends ConsumerWidget {
     WidgetRef ref,
     FamilyContact contact,
   ) async {
+    final uri = contact.uriFor(action);
+    if (uri == null) return;
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: AppColors.surface,
@@ -95,86 +121,165 @@ class FamilyContactsScreen extends ConsumerWidget {
     if (confirmed != true || !context.mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
-    final handedOff = await ref.read(contactActionLauncherProvider)(
-      action,
-      contact,
-    );
-    if (handedOff) return;
+    final opened = await ref.read(contactActionLauncherProvider)(action, uri);
+    if (opened) return;
 
-    await Clipboard.setData(ClipboardData(text: contact.mobileNumber));
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(action.handOffUnavailable)));
   }
 
+  /// Retry and pull-to-refresh: the circle list, then every circle's
+  /// members. Failures show up in the watched state.
+  Future<void> _refresh(WidgetRef ref, String userId) async {
+    final container = ProviderScope.containerOf(ref.context, listen: false);
+    final before = container.read(familyProvider).groups;
+    await container.read(familyProvider.notifier).loadFamilies();
+    if (container.read(authSessionProvider).user?.id.toString() != userId) {
+      return;
+    }
+    final families = container.read(familyProvider);
+    if (families.listStatus != FamilyListStatus.loaded) return;
+    final provider = familyContactListProvider(userId);
+    // A new circle list already makes the members load again.
+    if (identical(families.groups, before)) container.invalidate(provider);
+    if (!ref.context.mounted) return;
+    try {
+      await container.read(provider.future);
+    } catch (_) {
+      // Shown by the screen.
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(familyContactsProvider);
+    final userId = ref.watch(
+      authSessionProvider.select((s) => s.user?.id.toString()),
+    );
+    // Signed out: the router is already on its way to Login.
+    if (userId == null) return _scaffold(const AppLoader());
 
-    if (data.contacts.isEmpty) {
-      return AppScaffold(
-        title: action.title,
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const AppFeaturePlaceholder(
-                  icon: Icons.contacts_rounded,
-                  title: 'No family contacts yet',
-                  message:
-                      'Add family members with a mobile number to your Safe '
-                      'Circle and they will appear here.',
-                  badgeLabel: null,
-                ),
-                const SizedBox(height: 24),
-                AppButton(
-                  label: 'Go to Safe Circle',
-                  variant: AppButtonVariant.outlined,
-                  onPressed: () => context.go(RoutePaths.safeCircle),
-                ),
-              ],
-            ),
+    final listStatus = ref.watch(familyProvider.select((s) => s.listStatus));
+    switch (listStatus) {
+      case FamilyListStatus.initial:
+      case FamilyListStatus.loading:
+        return _scaffold(const AppLoader());
+      case FamilyListStatus.error:
+        return _scaffold(
+          AppErrorView(
+            message: _circlesErrorText,
+            onRetry: () => _refresh(ref, userId),
           ),
-        ),
+        );
+      case FamilyListStatus.loaded:
+        break;
+    }
+
+    final people = ref.watch(familyContactListProvider(userId));
+    final data = people.value;
+    if (data == null) {
+      if (people.isLoading) return _scaffold(const AppLoader());
+      return _scaffold(_errorView(ref, userId, people.error));
+    }
+    // Nobody in the circles that loaded, but others failed: that is not
+    // "no members".
+    if (data.contacts.isEmpty && data.isPartial) {
+      return _scaffold(
+        people.isLoading ? const AppLoader() : _errorView(ref, userId, null),
       );
     }
 
-    return AppScaffold(
-      title: action.title,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          AppScreenIntro(
-            icon: action.icon,
-            iconBackground: action.accentSoft,
-            iconColor: action.accent,
-            message: action.description,
-          ),
-          if (data.isSample) ...[
-            const SizedBox(height: 16),
-            const AppNotice(
-              message:
-                  'Showing sample contacts. Your Safe Circle members will '
-                  'appear here once they are added.',
-            ),
+    final circlesOutdated = ref.watch(
+      familyProvider.select((s) => s.refreshWarning != null),
+    );
+    final notice = people.hasError || circlesOutdated
+        ? _outdatedText
+        : data.isPartial
+        ? _partialText
+        : null;
+
+    return _scaffold(
+      RefreshIndicator(
+        onRefresh: () => _refresh(ref, userId),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            if (notice != null) ...[
+              AppNotice(message: notice),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: people.isLoading
+                      ? null
+                      : () => _refresh(ref, userId),
+                  child: const Text('Retry'),
+                ),
+              ),
+            ],
+            if (data.contacts.isEmpty)
+              const _NoMembers()
+            else ...[
+              AppScreenIntro(
+                icon: action.icon,
+                iconBackground: action.accentSoft,
+                iconColor: action.accent,
+                message: action.description,
+              ),
+              const SizedBox(height: 24),
+              Text('Family members', style: AppTextStyles.titleMedium),
+              const SizedBox(height: 12),
+              for (final contact in data.contacts)
+                Padding(
+                  key: ValueKey(contact.id),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _ContactCard(
+                    contact: contact,
+                    action: action,
+                    onAction: () => _confirm(context, ref, contact),
+                  ),
+                ),
+            ],
           ],
-          const SizedBox(height: 24),
-          Text('Family members', style: AppTextStyles.titleMedium),
-          const SizedBox(height: 12),
-          for (final contact in data.contacts) ...[
-            _ContactCard(
-              contact: contact,
-              action: action,
-              onAction: () => _confirm(context, ref, contact),
-            ),
-            const SizedBox(height: 10),
-          ],
-        ],
+        ),
       ),
     );
   }
+
+  Widget _scaffold(Widget body) => AppScaffold(title: action.title, body: body);
+
+  Widget _errorView(WidgetRef ref, String userId, Object? error) =>
+      AppErrorView(
+        message: isContactsConnectionError(error) ? _offlineText : _errorText,
+        onRetry: () => _refresh(ref, userId),
+      );
+}
+
+class _NoMembers extends StatelessWidget {
+  const _NoMembers();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 40),
+    child: Column(
+      children: [
+        const AppFeaturePlaceholder(
+          icon: Icons.contacts_rounded,
+          title: 'No family members yet',
+          message:
+              'Invite your family to your Safe Circle. They appear here once '
+              'they accept.',
+          badgeLabel: null,
+        ),
+        const SizedBox(height: 24),
+        AppButton(
+          label: 'Go to Safe Circle',
+          variant: AppButtonVariant.outlined,
+          onPressed: () => context.go(RoutePaths.safeCircle),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ContactAvatar extends StatelessWidget {
@@ -210,6 +315,8 @@ class _ContactCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final canUse = contact.uriFor(action) != null;
+    final hasNumber = contact.phone.display.isNotEmpty;
     return AppCard(
       radius: 20,
       padding: const EdgeInsets.all(14),
@@ -231,7 +338,7 @@ class _ContactCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      contact.relationship,
+                      contact.subtitle,
                       style: AppTextStyles.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -244,35 +351,52 @@ class _ContactCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(
-                Icons.phone_iphone_rounded,
+              Icon(
+                hasNumber
+                    ? Icons.phone_iphone_rounded
+                    : Icons.phone_disabled_rounded,
                 size: 16,
                 color: AppColors.textSecondary,
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  contact.mobileNumber,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (hasNumber)
+                      Text(
+                        contact.phone.display,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    if (!canUse)
+                      Text(
+                        action.unavailableReason(contact.phone),
+                        style: AppTextStyles.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+              if (canUse) ...[
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: onAction,
+                  icon: Icon(action.icon, size: 18),
+                  label: Text(action.buttonLabel),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: action.accent,
+                    foregroundColor: AppColors.textOnPrimary,
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    textStyle: AppTextStyles.buttonText.copyWith(
+                      fontSize: 13.5,
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: onAction,
-                icon: Icon(action.icon, size: 18),
-                label: Text(action.buttonLabel),
-                style: FilledButton.styleFrom(
-                  backgroundColor: action.accent,
-                  foregroundColor: AppColors.textOnPrimary,
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  textStyle: AppTextStyles.buttonText.copyWith(fontSize: 13.5),
-                ),
-              ),
+              ],
             ],
           ),
         ],
@@ -305,7 +429,7 @@ class _ConfirmSheet extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '${contact.relationship} · ${contact.mobileNumber}',
+              '${contact.subtitle}\n${contact.phone.display}',
               style: AppTextStyles.bodyMedium.copyWith(
                 color: AppColors.textSecondary,
               ),
