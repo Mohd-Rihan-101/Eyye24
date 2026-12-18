@@ -50,6 +50,8 @@ Widget _app({
       subscriptionPaymentRemoteDataSourceProvider.overrideWithValue(remote),
       razorpayCheckoutLauncherProvider.overrideWithValue(launcher),
       razorpayConfirmSleepProvider.overrideWithValue((_) async {}),
+      // Buying is admin-only; this account is a Safe Circle admin.
+      planAdminOverride,
     ],
   );
   addTearDown(container.dispose);

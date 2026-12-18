@@ -682,6 +682,8 @@ void main() {
           subscriptionPaymentRemoteDataSourceProvider.overrideWithValue(remote),
           razorpayCheckoutLauncherProvider.overrideWithValue(launcher),
           razorpayConfirmSleepProvider.overrideWithValue((d) async {}),
+          // Buying is admin-only; this account is a Safe Circle admin.
+          planAdminOverride,
           ...overrides.cast(),
         ],
       );

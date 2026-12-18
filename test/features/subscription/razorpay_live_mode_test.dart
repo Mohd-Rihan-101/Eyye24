@@ -389,6 +389,8 @@ void main() {
             FakeCheckoutLauncher(),
           ),
           razorpayConfirmSleepProvider.overrideWithValue((_) async {}),
+          // Buying is admin-only; this account is a Safe Circle admin.
+          planAdminOverride,
         ],
       );
       addTearDown(c.dispose);
@@ -465,6 +467,8 @@ void main() {
             launcher ?? FakeCheckoutLauncher(),
           ),
           razorpayConfirmSleepProvider.overrideWithValue((_) async {}),
+          // Buying is admin-only; this account is a Safe Circle admin.
+          planAdminOverride,
         ],
       );
       addTearDown(container.dispose);

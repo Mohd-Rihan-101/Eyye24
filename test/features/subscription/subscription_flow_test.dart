@@ -39,6 +39,8 @@ Widget _app({String initial = RoutePaths.home, Override? plans}) {
       subscriptionClockProvider.overrideWithValue(() => _now),
       // GET /plans in its verified shape (no HTTP in tests).
       plans ?? plansOverride(),
+      // The plan flow is admin-only; this account is a Safe Circle admin.
+      planAdminOverride,
     ],
   );
   addTearDown(container.dispose);

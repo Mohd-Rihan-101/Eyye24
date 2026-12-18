@@ -17,6 +17,7 @@ import '../../../safety_reminder/presentation/providers/safety_reminder_controll
 import '../../../screen_time/presentation/providers/screen_time_providers.dart';
 import '../../../screen_time/presentation/widgets/screen_time_entry_card.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
+import '../../../subscription/presentation/providers/plan_access_provider.dart';
 import '../../../subscription/presentation/widgets/security_subscription_entry_card.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_hero_banner.dart';
@@ -207,12 +208,15 @@ class HomeScreen extends ConsumerWidget {
                 reminder: reminder,
                 onSetReminder: () => context.push(RoutePaths.safetyReminder),
               ),
-              const SizedBox(height: 16),
-
-              SecuritySubscriptionEntryCard(
-                onTap: () =>
-                    context.push(RoutePaths.securityUninstallProtection),
-              ),
+              // Leads to the plans: Safe Circle admins only (hidden while
+              // the role is unknown).
+              if (ref.watch(planAccessProvider) == PlanAccess.admin) ...[
+                const SizedBox(height: 16),
+                SecuritySubscriptionEntryCard(
+                  onTap: () =>
+                      context.push(RoutePaths.securityUninstallProtection),
+                ),
+              ],
               const SizedBox(height: 32),
 
               const _StayPreparedSection(),

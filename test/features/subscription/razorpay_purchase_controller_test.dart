@@ -69,6 +69,8 @@ ProviderContainer _container({PlanPaymentGateway? gateway}) {
       subscriptionPaymentRemoteDataSourceProvider.overrideWithValue(remote),
       if (gateway != null)
         planPaymentGatewayProvider.overrideWithValue(gateway),
+      // Buying is admin-only; this account is a Safe Circle admin.
+      planAdminOverride,
     ],
   );
   addTearDown(container.dispose);
