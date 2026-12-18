@@ -56,6 +56,13 @@ class FakePushMessagingClient implements PushMessagingClient {
     return permissionResult;
   }
 
+  /// What [currentPermission] reports (no prompt). Null = [permissionResult].
+  PushPermissionStatus? currentPermissionResult;
+
+  @override
+  Future<PushPermissionStatus> currentPermission() async =>
+      currentPermissionResult ?? permissionResult;
+
   @override
   Future<String?> getToken() async {
     if (getTokenError != null) throw getTokenError!;
@@ -107,6 +114,12 @@ class FakeLocalNotificationPresenter implements LocalNotificationPresenter {
 
   @override
   Future<String?> getLaunchPayload() async => launchPayload;
+
+  /// What [checkDelivery] reports.
+  DeliveryCheck delivery = (appEnabled: true, sosChannel: SosChannelCheck.ok);
+
+  @override
+  Future<DeliveryCheck> checkDelivery() async => delivery;
 
   @override
   Future<void> show({

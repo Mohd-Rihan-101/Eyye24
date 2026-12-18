@@ -17,6 +17,7 @@ import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
 import '../../../location/domain/location_access.dart';
 import '../../../location/presentation/providers/location_providers.dart';
+import '../../data/sos_location_reader.dart';
 import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_backend_contract.dart';
 import '../../domain/sos_mode.dart';
@@ -105,6 +106,12 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   void initState() {
     super.initState();
     _lifecycle; // Start listening.
+    // Warm-up: start looking for the location while the user chooses the
+    // circle and writes the note, so a fix is usually ready at the send.
+    // Never prompts and never delays anything.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(sosSendProvider.notifier).prepareLocation();
+    });
   }
 
   @override
@@ -533,7 +540,16 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
               label: 'Your location',
               value: result.locationIncluded
                   ? 'Included in the alert'
-                  : 'Not included. Your phone could not provide it in time.',
+                  : switch (result.locationMissingReason) {
+                      SosLocationMissingReason.permissionOff =>
+                        'Not included. Location permission is off for '
+                            'EYYE24.',
+                      SosLocationMissingReason.serviceOff =>
+                        'Not included. Location is turned off on this phone.',
+                      _ =>
+                        'Not included. Your phone could not find your '
+                            'location in time.',
+                    },
             ),
           ],
         ),

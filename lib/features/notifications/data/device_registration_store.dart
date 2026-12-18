@@ -5,7 +5,11 @@ import '../../../core/storage/local_store.dart';
 /// What the backend told this installation when it registered for a user:
 /// the backend device id, and the FCM token it was registered with.
 class DeviceRegistration {
-  const DeviceRegistration({required this.deviceId, required this.token});
+  const DeviceRegistration({
+    required this.deviceId,
+    required this.token,
+    this.registeredAt,
+  });
 
   final String deviceId;
 
@@ -13,6 +17,10 @@ class DeviceRegistration {
   /// (so no call is repeated on every app start). Lives in secure storage
   /// like the access token; never logged.
   final String token;
+
+  /// When the backend accepted it (UTC), as recorded by this device. Null
+  /// for records written before this was recorded.
+  final DateTime? registeredAt;
 
   @override
   String toString() => 'DeviceRegistration(deviceId: $deviceId)';
@@ -44,7 +52,12 @@ class DeviceRegistrationStore {
       if (deviceId is! String || deviceId.isEmpty || token is! String) {
         return null;
       }
-      return DeviceRegistration(deviceId: deviceId, token: token);
+      final at = json['registered_at'];
+      return DeviceRegistration(
+        deviceId: deviceId,
+        token: token,
+        registeredAt: at is String ? DateTime.tryParse(at)?.toUtc() : null,
+      );
     } catch (_) {
       return null;
     }
@@ -56,6 +69,10 @@ class DeviceRegistrationStore {
         jsonEncode({
           'device_id': registration.deviceId,
           'token': registration.token,
+          if (registration.registeredAt != null)
+            'registered_at': registration.registeredAt!
+                .toUtc()
+                .toIso8601String(),
         }),
       );
 

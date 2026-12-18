@@ -51,11 +51,11 @@ abstract final class AppConfig {
     defaultValue: '1.0.0',
   );
 
-  /// Whether the app calls the backend notification inbox, preferences and
-  /// acknowledge endpoints (FCM-apis.txt APIs 4-9, 13). OFF unless built
-  /// with `--dart-define=EYYE24_NOTIFICATION_INBOX_API=true`: the backend
-  /// documents them as a proposed contract and they have not yet been
-  /// verified against the real server, so no build calls them by default.
+  /// The `EYYE24_NOTIFICATION_INBOX_API` define: the backend notification
+  /// inbox (FCM-apis.txt APIs 4-7, 9). Ignored in production builds, which
+  /// always use the inbox (see [resolveNotificationInboxEnabled]); in
+  /// development it is OFF unless built with
+  /// `--dart-define=EYYE24_NOTIFICATION_INBOX_API=true`.
   /// Read it through `notificationInboxApiEnabledProvider`.
   static const bool notificationInboxApiEnabled = bool.fromEnvironment(
     'EYYE24_NOTIFICATION_INBOX_API',
@@ -149,3 +149,16 @@ bool resolveDemoMode({
   if (isProduction) return false;
   return demoFlag ?? !isReleaseBuild;
 }
+
+/// Whether the notification inbox (`GET /notifications`, unread count,
+/// mark read) is used. Pure, so the rule is tested for every combination.
+///
+///  1. `APP_ENV=production` -> always on: it is the only way a Safe Circle
+///     member can see an SOS whose push did not arrive. The backend creates
+///     an inbox record for every member on every SOS (verified live
+///     2026-12-17 with a receiver account).
+///  2. Otherwise the `EYYE24_NOTIFICATION_INBOX_API` define.
+bool resolveNotificationInboxEnabled({
+  required bool isProduction,
+  required bool inboxFlag,
+}) => isProduction || inboxFlag;

@@ -820,13 +820,17 @@ void main() {
       },
     );
 
-    test('a data-only message displays nothing', () async {
+    // CHANGED 2026-12-18 (F3, docs/SOS_DELIVERY_INVESTIGATION.md): this used
+    // a data-only `sos_alert`, which is now shown on the SOS channel with
+    // fixed text (see sos_delivery_fixes_test.dart). The rule still holds
+    // for every other type, so it now uses a data-only invitation.
+    test('a data-only message (not SOS) displays nothing', () async {
       final h = _Harness();
       await h.start();
       await h.signIn();
 
       h.messaging.emitForeground(
-        const PushMessage(messageId: 'm3', data: {'type': 'sos_alert'}),
+        const PushMessage(messageId: 'm3', data: {'type': 'family_invitation'}),
       );
       await pumpEventQueue();
 

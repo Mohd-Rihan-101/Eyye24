@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,8 +13,10 @@ import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
+import '../../../sos/presentation/providers/sos_live_controllers.dart';
 import '../../domain/app_notification.dart';
 import '../notification_tap_router.dart';
+import '../providers/inbox_sos_status_controller.dart';
 import '../providers/notification_center_controller.dart';
 import '../widgets/notification_list_item.dart';
 
@@ -42,6 +46,11 @@ class NotificationCenterScreen extends ConsumerStatefulWidget {
 
 class _NotificationCenterScreenState
     extends ConsumerState<NotificationCenterScreen> {
+  /// Refreshes the server list while this screen is open. Each tick is a
+  /// no-op unless the app is in the foreground, and the controller adds its
+  /// own throttle ([NotificationCenterController.refreshWhileOpen]).
+  Timer? _refreshTimer;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +59,30 @@ class _NotificationCenterScreenState
       if (!mounted) return;
       ref.read(notificationCenterProvider.notifier).reloadOnOpen();
     });
+    _refreshTimer = Timer.periodic(
+      NotificationCenterController.openRefreshInterval,
+      (_) {
+        if (!mounted) return;
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+          return;
+        }
+        ref.read(notificationCenterProvider.notifier).refreshWhileOpen();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Pull-to-refresh: the list, then the SOS statuses it shows.
+  Future<void> _refresh() async {
+    await ref.read(notificationCenterProvider.notifier).load();
+    if (!mounted) return;
+    ref.read(inboxSosStatusProvider.notifier).recheck();
   }
 
   void _open(AppNotification notification) {
@@ -71,6 +104,7 @@ class _NotificationCenterScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(notificationCenterProvider);
+    final sosStatuses = ref.watch(inboxSosStatusProvider);
     final controller = ref.read(notificationCenterProvider.notifier);
     final isServer = state.source == NotificationHistorySource.server;
 
@@ -78,6 +112,7 @@ class _NotificationCenterScreenState
     if (state.items.isNotEmpty) {
       body = _NotificationList(
         state: state,
+        sosStatuses: sosStatuses,
         onOpen: _open,
         onMarkAllRead: controller.markAllRead,
         onLoadMore: controller.loadMore,
@@ -93,7 +128,7 @@ class _NotificationCenterScreenState
     // Only the server list has anything to refresh; the first load shows
     // its own loader instead.
     if (isServer && !(state.items.isEmpty && state.isLoading)) {
-      body = RefreshIndicator(onRefresh: controller.load, child: body);
+      body = RefreshIndicator(onRefresh: _refresh, child: body);
     }
 
     return AppScaffold(title: 'Notifications', body: body);
@@ -114,6 +149,7 @@ String? _scopeNote(NotificationHistorySource source) {
 class _NotificationList extends StatelessWidget {
   const _NotificationList({
     required this.state,
+    required this.sosStatuses,
     required this.onOpen,
     required this.onMarkAllRead,
     required this.onLoadMore,
@@ -121,6 +157,7 @@ class _NotificationList extends StatelessWidget {
   });
 
   final NotificationCenterState state;
+  final Map<SosAlertKey, InboxSosStatus> sosStatuses;
   final ValueChanged<AppNotification> onOpen;
   final VoidCallback onMarkAllRead;
   final VoidCallback onLoadMore;
@@ -134,6 +171,28 @@ class _NotificationList extends StatelessWidget {
     final note = _scopeNote(state.source);
     final error = state.error;
     final now = DateTime.now();
+    final sos = [
+      for (final n in state.items)
+        if (n.category == AppNotificationCategory.sosAlert) n,
+    ];
+    final others = [
+      for (final n in state.items)
+        if (n.category != AppNotificationCategory.sosAlert) n,
+    ];
+
+    Widget item(AppNotification notification) {
+      final key = inboxSosKey(notification);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: NotificationListItem(
+          key: ValueKey(notification.id),
+          notification: notification,
+          now: now,
+          sosStatus: key == null ? null : sosStatuses[key],
+          onTap: () => onOpen(notification),
+        ),
+      );
+    }
 
     final list = ListView(
       // Pull-to-refresh must work even when the list is shorter than the
@@ -169,15 +228,21 @@ class _NotificationList extends StatelessWidget {
           ),
           const SizedBox(height: 4),
         ],
-        for (final notification in state.items) ...[
-          NotificationListItem(
-            key: ValueKey(notification.id),
-            notification: notification,
-            now: now,
-            onTap: () => onOpen(notification),
+        // Emergency alerts first, under their own heading, so an SOS is never
+        // buried below ordinary updates. Without any, the list is as before.
+        if (sos.isNotEmpty) ...[
+          const _SectionHeading(
+            key: ValueKey('notification-section-sos'),
+            title: 'Emergency alerts',
           ),
-          const SizedBox(height: 10),
+          for (final notification in sos) item(notification),
+          if (others.isNotEmpty)
+            const _SectionHeading(
+              key: ValueKey('notification-section-other'),
+              title: 'Other notifications',
+            ),
         ],
+        for (final notification in others) item(notification),
         if (state.hasMore)
           Center(
             child: state.isLoadingMore
@@ -213,6 +278,23 @@ class _NotificationList extends StatelessWidget {
         return false;
       },
       child: list,
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({super.key, required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Semantics(
+        header: true,
+        child: Text(title, style: AppTextStyles.titleMedium),
+      ),
     );
   }
 }

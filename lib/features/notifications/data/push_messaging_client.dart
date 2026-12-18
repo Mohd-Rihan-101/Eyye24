@@ -21,6 +21,10 @@ abstract class PushMessagingClient {
   /// returns the current status.
   Future<PushPermissionStatus> requestPermission();
 
+  /// The current permission, WITHOUT prompting (e.g. after the user changed
+  /// it in system settings).
+  Future<PushPermissionStatus> currentPermission();
+
   Future<String?> getToken();
 
   /// Invalidates this install's FCM token so nothing can be delivered to it
@@ -63,9 +67,15 @@ class FirebasePushMessagingClient implements PushMessagingClient {
       );
 
   @override
-  Future<PushPermissionStatus> requestPermission() async {
-    final settings = await _messaging.requestPermission();
-    return switch (settings.authorizationStatus) {
+  Future<PushPermissionStatus> requestPermission() async =>
+      _map((await _messaging.requestPermission()).authorizationStatus);
+
+  @override
+  Future<PushPermissionStatus> currentPermission() async =>
+      _map((await _messaging.getNotificationSettings()).authorizationStatus);
+
+  static PushPermissionStatus _map(AuthorizationStatus status) {
+    return switch (status) {
       AuthorizationStatus.authorized => PushPermissionStatus.granted,
       AuthorizationStatus.provisional => PushPermissionStatus.provisional,
       AuthorizationStatus.denied ||

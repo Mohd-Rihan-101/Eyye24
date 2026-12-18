@@ -16,17 +16,24 @@ enum SosSendStatus { idle, sending, sent, failed }
 /// The outcome of one send. [alert] is set only when the server confirmed
 /// the alert; [failure] only when it did not.
 class SosSendResult {
-  const SosSendResult.sent(SosAlert this.alert, {required this.locationIncluded})
-    : failure = null;
+  const SosSendResult.sent(
+    SosAlert this.alert, {
+    required this.locationIncluded,
+    this.locationMissingReason,
+  }) : failure = null;
   const SosSendResult.failed(SosSendFailure this.failure)
     : alert = null,
-      locationIncluded = false;
+      locationIncluded = false,
+      locationMissingReason = null;
 
   final SosAlert? alert;
   final SosSendFailure? failure;
 
   /// Whether coordinates were sent with the confirmed alert.
   final bool locationIncluded;
+
+  /// Why no coordinates were sent (null when they were, or unknown).
+  final SosLocationMissingReason? locationMissingReason;
 }
 
 class SosSendState {
@@ -61,10 +68,17 @@ class SosSendController extends Notifier<SosSendState> {
       !ref.mounted || !identical(session, _session);
 
   /// Starts looking for the device location in the background (no prompt).
-  /// Called when the countdown starts, so a fix can arrive before the send.
   void prepareLocation() {
     if (ref.read(sosRemoteDataSourceProvider) == null) return;
-    _location?.take(); // Close any earlier attempt.
+    // Called when the SOS screen opens (warm-up) and when the countdown
+    // starts. An attempt that is still looking, or already has a usable
+    // fix, is kept; one that ended without a fix (e.g. permission was off
+    // and has just been allowed) is replaced.
+    final current = _location;
+    if (current != null && (current.isRunning || current.hasUsableFix)) {
+      return;
+    }
+    current?.take(); // Close the finished attempt.
     _location = ref.read(sosLocationReaderProvider).start();
   }
 
@@ -80,7 +94,8 @@ class SosSendController extends Notifier<SosSendState> {
     final session = _session;
     _last = (familyId: familyId, message: message);
     // Taken now: a fix that arrives after this point is ignored.
-    final location = _location?.take();
+    final attempt = _location;
+    final location = attempt?.take();
     _location = null;
     state = const SosSendState(status: SosSendStatus.sending);
     SosSendResult result;
@@ -92,7 +107,13 @@ class SosSendController extends Notifier<SosSendState> {
         latitude: location?.latitude,
         longitude: location?.longitude,
       );
-      result = SosSendResult.sent(alert, locationIncluded: location != null);
+      result = SosSendResult.sent(
+        alert,
+        locationIncluded: location != null,
+        locationMissingReason: location == null
+            ? (attempt?.missingReason ?? SosLocationMissingReason.noFix)
+            : null,
+      );
     } catch (e) {
       result = SosSendResult.failed(classifySosSendFailure(e));
       if (_isStale(session)) return null;

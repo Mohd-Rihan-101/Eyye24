@@ -5,15 +5,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/settings_tile.dart';
+import '../../../location/presentation/providers/location_providers.dart';
+import '../../../notifications/data/local_notification_presenter.dart';
 import '../../../notifications/domain/push_message.dart';
 import '../../../notifications/presentation/providers/push_notification_controller.dart';
 import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../../notifications/presentation/providers/push_notification_state.dart';
 import '../../../notifications/presentation/providers/server_notification_preferences_controller.dart';
+import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../../notifications/presentation/widgets/debug_fcm_token_tile.dart'; // TEMPORARY
 import '../providers/app_preferences_controller.dart';
 
@@ -101,10 +105,91 @@ class NotificationSettingsScreen extends ConsumerWidget {
                 title: 'Delivery to this device',
                 subtitle: _deliveryLabel(push.tokenSync),
               ),
+              // Notification status (F6): read-only checks of this phone.
+              // The token itself is never shown — only whether one exists.
+              SettingsTile(
+                icon: Icons.phone_android_outlined,
+                title: 'Android notifications for EYYE24',
+                subtitle: switch (push.appNotificationsEnabled) {
+                  true => 'On',
+                  false => 'Off',
+                  null => 'Not checked',
+                },
+              ),
+              SettingsTile(
+                icon: Icons.sos_rounded,
+                title: 'SOS alert sound (channel)',
+                subtitle: switch (push.sosChannel) {
+                  SosChannelCheck.ok => 'On',
+                  SosChannelCheck.blocked => 'Turned off in phone settings',
+                  SosChannelCheck.missing => 'Not set up yet — reopen EYYE24',
+                  SosChannelCheck.unknown => 'Not checked',
+                },
+              ),
+              SettingsTile(
+                icon: Icons.key_outlined,
+                title: 'Notification token',
+                subtitle: switch (push.hasToken) {
+                  true => 'Present on this phone',
+                  false => 'Missing',
+                  null => 'Not checked',
+                },
+              ),
+              SettingsTile(
+                icon: Icons.history_rounded,
+                title: 'Last registered with the server',
+                subtitle: push.lastRegisteredAt == null
+                    ? 'Not recorded on this phone'
+                    : formatNotificationTime(push.lastRegisteredAt!.toLocal()),
+              ),
               // TEMPORARY debug-only FCM token viewer — see the file header.
               if (kDebugMode) const DebugFcmTokenTile(),
             ],
           ),
+          const _DeliveryHealthRefresher(),
+          const SizedBox(height: 12),
+          AppButton(
+            key: const ValueKey('notification-register-again'),
+            label: 'Register again',
+            variant: AppButtonVariant.outlined,
+            isLoading: push.isRegistering,
+            onPressed: push.isRegistering
+                ? null
+                : () => ref
+                      .read(pushNotificationControllerProvider.notifier)
+                      .registerAgain(),
+          ),
+          const SizedBox(height: 8),
+          AppButton(
+            key: const ValueKey('notification-test-sos'),
+            label: 'Show a test SOS notification',
+            variant: AppButtonVariant.outlined,
+            onPressed: () async {
+              await ref
+                  .read(pushNotificationControllerProvider.notifier)
+                  .showTestSosNotification();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Test shown on this phone only. Nobody was alerted.',
+                    ),
+                  ),
+                );
+            },
+          ),
+          if (push.hasDeliveryProblem) ...[
+            const SizedBox(height: 8),
+            AppButton(
+              key: const ValueKey('notification-open-app-settings'),
+              label: 'Open app settings',
+              variant: AppButtonVariant.outlined,
+              onPressed: () =>
+                  ref.read(deviceLocationServiceProvider).openAppSettings(),
+            ),
+          ],
           if (push.permission == PushPermissionStatus.denied) ...[
             const SizedBox(height: 10),
             const AppNotice(
@@ -222,3 +307,28 @@ String _deliveryLabel(DeviceTokenSyncStatus status) => switch (status) {
     'Could not register this device — it will retry',
   DeviceTokenSyncStatus.idle => 'Not set up yet',
 };
+
+/// Re-reads the phone's notification settings each time this screen opens
+/// (the user may just have changed them). No prompt, no server call.
+class _DeliveryHealthRefresher extends ConsumerStatefulWidget {
+  const _DeliveryHealthRefresher();
+
+  @override
+  ConsumerState<_DeliveryHealthRefresher> createState() =>
+      _DeliveryHealthRefresherState();
+}
+
+class _DeliveryHealthRefresherState
+    extends ConsumerState<_DeliveryHealthRefresher> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(pushNotificationControllerProvider.notifier).refreshDeliveryHealth();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}

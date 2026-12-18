@@ -67,11 +67,15 @@ final pushRetryPolicyProvider = Provider<RetryPolicy>(
   (ref) => const RetryPolicy(),
 );
 
-/// Whether the notification inbox / preferences / acknowledge API is used
-/// ([AppConfig.notificationInboxApiEnabled], off by default). Overridable
-/// in tests.
+/// Whether the notification inbox API is used: always in production builds,
+/// otherwise with [AppConfig.notificationInboxApiEnabled] (see
+/// [resolveNotificationInboxEnabled]). Preferences have their own flag.
+/// Overridable in tests.
 final notificationInboxApiEnabledProvider = Provider<bool>(
-  (ref) => AppConfig.notificationInboxApiEnabled,
+  (ref) => resolveNotificationInboxEnabled(
+    isProduction: AppConfig.isProduction,
+    inboxFlag: AppConfig.notificationInboxApiEnabled,
+  ),
 );
 
 /// The time source for throttling inbox refreshes (e.g. on app resume).
@@ -118,3 +122,7 @@ final notificationAcknowledgeRemoteDataSourceProvider =
     Provider<NotificationAcknowledgeRemoteDataSource?>(
       (ref) => ref.watch(_notificationRemoteDataSourceProvider),
     );
+
+/// The time recorded as "last registered" for this device. Overridable in
+/// tests.
+final pushClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);

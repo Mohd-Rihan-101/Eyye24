@@ -23,7 +23,17 @@ abstract class LocalNotificationPresenter {
     String? title,
     String? body,
   });
+
+  /// What Android reports right now: the app's own notification switch
+  /// (null = not reported) and the SOS channel's state. Read only; never
+  /// changes a setting. [SosChannelCheck.unknown] off Android.
+  Future<DeliveryCheck> checkDelivery();
 }
+
+/// The SOS channel as Android reports it.
+enum SosChannelCheck { unknown, ok, missing, blocked }
+
+typedef DeliveryCheck = ({bool? appEnabled, SosChannelCheck sosChannel});
 
 class FlutterLocalNotificationPresenter implements LocalNotificationPresenter {
   FlutterLocalNotificationPresenter([FlutterLocalNotificationsPlugin? plugin])
@@ -126,6 +136,36 @@ class FlutterLocalNotificationPresenter implements LocalNotificationPresenter {
         ),
       ),
     );
+  }
+
+  @override
+  Future<DeliveryCheck> checkDelivery() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) {
+      return (appEnabled: null, sosChannel: SosChannelCheck.unknown);
+    }
+    bool? enabled;
+    var sos = SosChannelCheck.unknown;
+    try {
+      enabled = await android.areNotificationsEnabled();
+    } catch (_) {}
+    try {
+      final channels = await android.getNotificationChannels();
+      if (channels != null) {
+        final match = channels
+            .where((c) => c.id == AppNotificationChannel.sosAlerts.id)
+            .firstOrNull;
+        sos = match == null
+            ? SosChannelCheck.missing
+            : (match.importance == Importance.none
+                  ? SosChannelCheck.blocked
+                  : SosChannelCheck.ok);
+      }
+    } catch (_) {}
+    return (appEnabled: enabled, sosChannel: sos);
   }
 
   static Importance _importance(AppNotificationChannel channel) =>

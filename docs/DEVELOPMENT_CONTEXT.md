@@ -24,7 +24,7 @@ Flutter 3.44.4 / Dart 3.12 · Riverpod 3 (`Notifier`, no codegen) · go_router 1
 
 ## Build flags (`lib/core/config/app_config.dart`)
 `API_BASE_URL`, `APP_ENV` (production ⇒ no demo; payments only via Razorpay, test or live key from the backend), `EYYE24_DEMO`, `APP_VERSION`,
-`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API` (development only; production is always real SOS), `EYYE24_NOTIFICATION_INBOX_API`, `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (development only: Razorpay test checkout instead of the demo; ignored in production).
+`EYYE24_LOCATION_API` (**on** by default), and off by default: `EYYE24_SOS_API` (development only; production is always real SOS), `EYYE24_NOTIFICATION_INBOX_API` (development only; production always uses the inbox since 2026-12-17), `EYYE24_NOTIFICATION_PREFERENCES_API`, `EYYE24_SAFETY_CHECK_API`, `EYYE24_DEVICE_LIST_API`, `EYYE24_RAZORPAY_TEST` (development only: Razorpay test checkout instead of the demo; ignored in production).
 Presets: `dart_defines/live_sos.json`, `client_demo.json`, `production.json`. Flags are compile-time: a plain `flutter run` drops them.
 Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 
@@ -40,7 +40,7 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Location history/trail | Not implemented, no API |
 | SOS trigger/details/ack/resolve | **Always real in production builds** (`resolveSosMode`; demo unreachable). Development: `EYYE24_SOS_API`, else the labelled demo. Sends the device location when ready (never waits). Fixed-text result states, 401 → Login. Branch `feature/sos-real`, **not yet run live**. SOS location APIs 5–7 missing. See `SOS_AUDIT_V2.md` |
 | FCM push (Android) + device register | Integrated. iOS push not set up |
-| Notification inbox / prefs | Behind flags. Backend inbox always empty |
+| Notification inbox / prefs | Inbox **always on in production** (2026-12-17, branch `fix/sos-delivery`): SOS records first with server status, 45 s refresh while open, SOS-red Home bell. Prefs behind a flag. See `SOS_DELIVERY_INVESTIGATION.md` §7 |
 | Lost Phone | Device list behind flag. Ring/Track missing |
 | Special Ring | Sample data only |
 | Safety Reminder | In-memory UI only. Safety-check client unused |

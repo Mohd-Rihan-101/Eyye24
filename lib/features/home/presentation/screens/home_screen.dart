@@ -12,7 +12,9 @@ import '../../../../core/demo/demo_mode.dart';
 import '../../../family/presentation/providers/demo_family_controller.dart';
 import '../../../family/presentation/providers/family_controller.dart';
 import '../../../location/presentation/providers/location_consent_controller.dart';
+import '../../../notifications/presentation/providers/inbox_sos_status_controller.dart';
 import '../../../notifications/presentation/providers/notification_center_controller.dart';
+import '../../../notifications/presentation/widgets/home_alert_banners.dart';
 import '../../../safety_reminder/presentation/providers/safety_reminder_controller.dart';
 import '../../../screen_time/presentation/providers/screen_time_providers.dart';
 import '../../../screen_time/presentation/widgets/screen_time_entry_card.dart';
@@ -75,6 +77,8 @@ class HomeScreen extends ConsumerWidget {
     final unreadNotifications = ref.watch(
       notificationCenterProvider.select((s) => s.unreadCount),
     );
+    // Only an SOS the server confirmed is still active, never just a record.
+    final hasActiveSos = ref.watch(unreadActiveSosCountProvider) > 0;
 
     return AppScaffold(
       showAppBar: false,
@@ -90,8 +94,11 @@ class HomeScreen extends ConsumerWidget {
                 onNotificationsTap: () =>
                     context.push(RoutePaths.notifications),
                 unreadCount: unreadNotifications,
+                hasActiveSos: hasActiveSos,
               ),
               const SizedBox(height: 20),
+              // Active SOS / "notifications are off": nothing unless needed.
+              const HomeAlertBanners(),
 
               const HomeHeroBanner(),
               const SizedBox(height: 16),

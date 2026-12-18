@@ -20,6 +20,7 @@ class HomeHeader extends StatelessWidget {
     required this.onProfileTap,
     required this.onNotificationsTap,
     this.unreadCount = 0,
+    this.hasActiveSos = false,
   });
 
   final VoidCallback onProfileTap;
@@ -28,6 +29,15 @@ class HomeHeader extends StatelessWidget {
   /// Unread entries in the Notification Center; shows a badge on the bell
   /// when above zero.
   final int unreadCount;
+
+  /// An unread SOS whose alert the server confirmed is still active: the
+  /// bell and badge switch to the emergency colour, and the screen-reader
+  /// label says so.
+  final bool hasActiveSos;
+
+  /// Never zero while an active SOS is unread (e.g. the unread-count
+  /// request failed and the loaded page under-counts).
+  int get badgeCount => hasActiveSos && unreadCount == 0 ? 1 : unreadCount;
 
   static String _greeting() {
     final hour = DateTime.now().hour;
@@ -65,14 +75,20 @@ class HomeHeader extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         _HeaderButton(
-          icon: Icons.notifications_none_rounded,
-          label: switch (unreadCount) {
-            0 => 'Notifications',
-            1 => 'Notifications, 1 unread',
-            _ => 'Notifications, $unreadCount unread',
-          },
+          icon: hasActiveSos
+              ? Icons.notification_important_rounded
+              : Icons.notifications_none_rounded,
+          label: [
+            switch (badgeCount) {
+              0 => 'Notifications',
+              1 => 'Notifications, 1 unread',
+              _ => 'Notifications, $badgeCount unread',
+            },
+            if (hasActiveSos) 'including an active emergency alert',
+          ].join(', '),
           onTap: onNotificationsTap,
-          badgeCount: unreadCount,
+          badgeCount: badgeCount,
+          emergency: hasActiveSos,
         ),
         const SizedBox(width: 8),
         _HeaderButton(
@@ -92,12 +108,16 @@ class _HeaderButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.badgeCount = 0,
+    this.emergency = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final int badgeCount;
+
+  /// An active SOS is waiting: emergency colours for the icon and badge.
+  final bool emergency;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +140,13 @@ class _HeaderButton extends StatelessWidget {
               onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Icon(icon, color: AppColors.textPrimary, size: 22),
+                child: Icon(
+                  icon,
+                  color: emergency
+                      ? AppColors.sosEmergency
+                      : AppColors.textPrimary,
+                  size: 22,
+                ),
               ),
             ),
           ),
@@ -135,7 +161,15 @@ class _HeaderButton extends StatelessWidget {
                 transitionBuilder: (child, animation) =>
                     ScaleTransition(scale: animation, child: child),
                 child: badgeCount > 0
-                    ? _UnreadBadge(count: badgeCount)
+                    ? (emergency
+                          ? KeyedSubtree(
+                              key: const ValueKey('notification-sos-badge'),
+                              child: _UnreadBadge(
+                                count: badgeCount,
+                                emergency: true,
+                              ),
+                            )
+                          : _UnreadBadge(count: badgeCount))
                     : const SizedBox.shrink(),
               ),
             ),
@@ -147,9 +181,10 @@ class _HeaderButton extends StatelessWidget {
 }
 
 class _UnreadBadge extends StatelessWidget {
-  const _UnreadBadge({required this.count});
+  const _UnreadBadge({required this.count, this.emergency = false});
 
   final int count;
+  final bool emergency;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +194,7 @@ class _UnreadBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppColors.primary,
+        color: emergency ? AppColors.sosEmergency : AppColors.primary,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: AppColors.surface, width: 1.5),
       ),
