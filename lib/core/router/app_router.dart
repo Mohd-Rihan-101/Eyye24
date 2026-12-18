@@ -58,6 +58,9 @@ import '../../features/subscription/presentation/screens/choose_plan_screen.dart
 import '../../features/subscription/presentation/screens/confirmed_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/demo_payment_success_screen.dart';
 import '../../features/subscription/presentation/screens/payment_screen.dart';
+import '../../features/subscription/presentation/screens/plan_status_screen.dart';
+import '../../features/subscription/presentation/providers/plan_access_provider.dart';
+import '../../features/subscription/presentation/widgets/plan_route_guard.dart';
 import '../../features/subscription/presentation/screens/uninstall_protection_screen.dart';
 import 'app_shell.dart';
 import 'route_paths.dart';
@@ -92,10 +95,16 @@ final _authRedirectNotifierProvider = Provider<_AuthRedirectNotifier>((ref) {
 /// non-`/auth/*` route (e.g. a stale back-stack entry after logout).
 ///
 /// Subscriptions are deliberately NOT a route guard: buying a plan is
-/// optional. Splash/OTP/Profile Setup land on Choose Plan once per launch
-/// when there is no active plan (`PlanPromptController.landingRoute`), and
-/// the user can close it to use Home — no route, deep link or emergency
-/// feature is ever held behind the plans.
+/// optional. Splash/OTP/Profile Setup land a Safe Circle admin with no
+/// active plan on Choose Plan once per launch
+/// (`PlanPromptController.landingRoute`), and the user can close it to use
+/// Home — no route, deep link or emergency feature is ever held behind the
+/// plans.
+///
+/// The plan PURCHASE routes are admin-only ([planRouteRedirectFor]): a
+/// non-admin, a user without a circle, or a role still unknown is sent to
+/// Plan Status. A payment already under way always stays reachable for
+/// recovery. [PlanRouteGuard] re-applies the rule while a screen is open.
 ///
 /// The 4 main tabs (Home / Safe Circle / Map / Profile) are wrapped in a
 /// [StatefulShellRoute] so each tab keeps its own navigation stack/state
@@ -112,7 +121,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       if (status == AuthSessionStatus.unauthenticated && !isAuthRoute) {
         return RoutePaths.authMobileNumber;
       }
-      return null;
+      return planRouteRedirectFor(ref, state.matchedLocation);
     },
     routes: [
       GoRoute(
@@ -235,19 +244,35 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: RoutePaths.securityPlans,
-        builder: (context, state) => const ChoosePlanScreen(),
+        builder: (context, state) => const PlanRouteGuard(
+          location: RoutePaths.securityPlans,
+          child: ChoosePlanScreen(),
+        ),
       ),
       GoRoute(
         path: RoutePaths.securityPayment,
-        builder: (context, state) => const PaymentScreen(),
+        builder: (context, state) => const PlanRouteGuard(
+          location: RoutePaths.securityPayment,
+          child: PaymentScreen(),
+        ),
       ),
       GoRoute(
         path: RoutePaths.securityDemoPaymentSuccess,
-        builder: (context, state) => const DemoPaymentSuccessScreen(),
+        builder: (context, state) => const PlanRouteGuard(
+          location: RoutePaths.securityDemoPaymentSuccess,
+          child: DemoPaymentSuccessScreen(),
+        ),
       ),
       GoRoute(
         path: RoutePaths.securityPaymentConfirmed,
-        builder: (context, state) => const ConfirmedPaymentSuccessScreen(),
+        builder: (context, state) => const PlanRouteGuard(
+          location: RoutePaths.securityPaymentConfirmed,
+          child: ConfirmedPaymentSuccessScreen(),
+        ),
+      ),
+      GoRoute(
+        path: RoutePaths.securityPlanStatus,
+        builder: (context, state) => const PlanStatusScreen(),
       ),
       GoRoute(
         path: RoutePaths.specialRing,

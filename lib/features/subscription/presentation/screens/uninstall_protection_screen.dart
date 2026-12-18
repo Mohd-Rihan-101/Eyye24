@@ -12,6 +12,7 @@ import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
 import '../../../auth/presentation/widgets/country_code_field.dart';
 import '../../domain/guardian_contact.dart';
+import '../providers/plan_access_provider.dart';
 import '../providers/subscription_flow_controller.dart';
 import '../widgets/subscription_widgets.dart';
 
@@ -74,7 +75,24 @@ class _UninstallProtectionScreenState
     if (errors.first != null || errors.second != null) return;
     FocusScope.of(context).unfocus();
     ref.read(subscriptionFlowProvider.notifier).setGuardians(_first, _second);
-    context.push(RoutePaths.securityPlans);
+    // The plans are for Safe Circle admins only. Everyone else keeps the
+    // numbers (in memory, as before) and goes back — never to the plans.
+    if (ref.read(planAccessProvider) == PlanAccess.admin) {
+      context.push(RoutePaths.securityPlans);
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Guardian numbers entered on this device.'),
+        ),
+      );
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(RoutePaths.home);
+    }
   }
 
   @override

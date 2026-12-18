@@ -7,6 +7,7 @@ import '../../data/pending_payment_store.dart';
 import '../../domain/payment.dart';
 import '../../domain/user_subscription.dart';
 import '../../domain/plan_option.dart';
+import 'plan_access_provider.dart';
 import 'subscription_status_provider.dart';
 
 enum PlanPurchaseOutcome {
@@ -82,6 +83,12 @@ class PlanPurchaseController extends Notifier<PlanPurchaseState> {
     final userId = ref.read(authSessionProvider).user?.id;
     if (userId == null) {
       return _fail('Your session has ended. Please log in again.');
+    }
+    // Only a Safe Circle admin may START a purchase (unknown role = no).
+    // Checked before the gateway, so nothing is ordered or opened. Settling
+    // a payment already made ([checkStatus]) is never blocked by the role.
+    if (ref.read(planAccessProvider) != PlanAccess.admin) {
+      return _fail(planManagedByAdminText);
     }
     state = const PlanPurchaseState(isProcessing: true);
 
