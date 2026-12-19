@@ -18,7 +18,9 @@ import '../../../notifications/presentation/widgets/home_alert_banners.dart';
 import '../../../safety_reminder/presentation/providers/safety_reminder_controller.dart';
 import '../../../screen_time/presentation/providers/screen_time_providers.dart';
 import '../../../screen_time/presentation/widgets/screen_time_entry_card.dart';
+import '../../../sos/presentation/providers/own_active_sos_controller.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
+import '../../../sos/presentation/widgets/own_sos_resume_checker.dart';
 import '../../../subscription/presentation/providers/plan_access_provider.dart';
 import '../../../subscription/presentation/widgets/security_subscription_entry_card.dart';
 import '../widgets/home_header.dart';
@@ -78,8 +80,11 @@ class HomeScreen extends ConsumerWidget {
     final unreadNotifications = ref.watch(
       notificationCenterProvider.select((s) => s.unreadCount),
     );
-    // Only an SOS the server confirmed is still active, never just a record.
-    final hasActiveSos = ref.watch(unreadActiveSosCountProvider) > 0;
+    // Only an SOS the server confirmed is still active, never just a record;
+    // or the user's OWN SOS that the server has not said is over.
+    final hasActiveSos =
+        ref.watch(unreadActiveSosCountProvider) > 0 ||
+        ref.watch(ownActiveSosProvider).isNotEmpty;
 
     return AppScaffold(
       showAppBar: false,
@@ -98,7 +103,11 @@ class HomeScreen extends ConsumerWidget {
                 hasActiveSos: hasActiveSos,
               ),
               const SizedBox(height: 20),
-              // Active SOS / "notifications are off": nothing unless needed.
+              // Re-checks the user's own SOS with the server on app resume
+              // (no size of its own).
+              const OwnSosResumeChecker(child: SizedBox.shrink()),
+              // Your SOS / active SOS / "notifications are off": nothing
+              // unless needed.
               const HomeAlertBanners(),
 
               const HomeHeroBanner(),

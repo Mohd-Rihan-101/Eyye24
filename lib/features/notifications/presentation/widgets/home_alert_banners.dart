@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../sos/domain/own_active_sos.dart';
+import '../../../sos/presentation/providers/own_active_sos_controller.dart';
 import '../../data/local_notification_presenter.dart';
 import '../../domain/push_message.dart';
 import '../providers/inbox_sos_status_controller.dart';
@@ -12,10 +14,14 @@ import '../providers/notification_center_controller.dart';
 import '../providers/push_notification_controller.dart';
 import '../providers/push_notification_state.dart';
 
-/// The two small Home banners, shown only when there is something to act
-/// on; otherwise nothing at all. Neither blocks Home: they sit in the
-/// scrolling content and can be ignored.
+/// The small Home banners, shown only when there is something to act on;
+/// otherwise nothing at all. None blocks Home: they sit in the scrolling
+/// content and can be ignored.
 ///
+///  * **Your SOS** (first): an SOS the signed-in user raised that the
+///    server has not said is over ([ownActiveSosProvider]). Its title says
+///    honestly what is known (active / checking / could not check). A tap
+///    opens the SOS alert screen, where "I'm Safe — Resolve" is.
 ///  * **Active SOS**: the newest unread inbox SOS whose alert the server
 ///    confirmed is still active (the same check as the Home bell, see
 ///    [unreadActiveSosProvider]). Gone once it is resolved or read. A tap
@@ -29,16 +35,39 @@ class HomeAlertBanners extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final own = ref.watch(ownActiveSosProvider);
     final active = ref.watch(unreadActiveSosProvider);
     final push = ref.watch(pushNotificationControllerProvider);
     final problem = push.hasDeliveryProblem ? _problemText(push) : null;
-    if (active.isEmpty && problem == null) return const SizedBox.shrink();
+    if (own.isEmpty && active.isEmpty && problem == null) {
+      return const SizedBox.shrink();
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The user's OWN SOS first: they may still need to mark
+          // themselves safe.
+          if (own.isNotEmpty) ...[
+            _Banner(
+              key: const ValueKey('home-own-sos-banner'),
+              icon: Icons.sos_rounded,
+              background: AppColors.sosEmergency,
+              foreground: AppColors.textOnPrimary,
+              title: ownSosBannerTitle(own.first.check),
+              message: ownSosBannerMessage(own),
+              onTap: () {
+                final newest = own.first.record;
+                context.push(
+                  RoutePaths.sosAlertFor(newest.familyId, newest.sosId),
+                );
+              },
+            ),
+            if (active.isNotEmpty || problem != null)
+              const SizedBox(height: 10),
+          ],
           if (active.isNotEmpty)
             _Banner(
               key: const ValueKey('home-active-sos-banner'),
@@ -77,6 +106,22 @@ class HomeAlertBanners extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Title of the own-SOS banner: only what is known, never "resolved".
+  static String ownSosBannerTitle(OwnSosCheck check) => switch (check) {
+    OwnSosCheck.active => 'Your SOS is active',
+    OwnSosCheck.checking => 'Your SOS — checking status…',
+    OwnSosCheck.couldNotCheck => 'Your SOS — could not check status',
+  };
+
+  static String ownSosBannerMessage(List<OwnActiveSosEntry> own) {
+    final circle = own.first.record.circleName;
+    final where = circle == null ? '' : 'In $circle. ';
+    final more = own.length > 1
+        ? ' You have ${own.length} SOS alerts that may still be open.'
+        : '';
+    return '${where}Tap to open it and mark yourself safe.$more';
   }
 
   /// Fixed text for the most important problem.
