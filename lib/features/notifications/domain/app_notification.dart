@@ -27,6 +27,8 @@ enum AppNotificationCategory {
     return switch (type) {
       NotificationType.familyInvitation => familyInvitation,
       NotificationType.sosAlert => sosAlert,
+      // Not an emergency: listed as a normal notification.
+      NotificationType.sosAcknowledged => general,
       NotificationType.unknown => general,
     };
   }

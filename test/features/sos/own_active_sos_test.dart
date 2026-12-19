@@ -514,7 +514,10 @@ void main() {
       expect(find.byKey(_ownKey), findsOneWidget);
       expect(find.text('Your SOS is active'), findsOneWidget);
       expect(
-        find.text('In The Smiths. Tap to open it and mark yourself safe.'),
+        find.text(
+          'Responses not available yet\n'
+          'In The Smiths. Tap to open it and mark yourself safe.',
+        ),
         findsOneWidget,
       );
 

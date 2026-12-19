@@ -21,6 +21,7 @@ String resolveNotificationRoute(NotificationPayload payload) {
   return switch (payload.type) {
     NotificationType.familyInvitation => RoutePaths.safeCircle,
     NotificationType.sosAlert => RoutePaths.home,
+    NotificationType.sosAcknowledged => RoutePaths.home,
     NotificationType.unknown => RoutePaths.home,
   };
 }
@@ -35,7 +36,8 @@ typedef NotificationDestination = ({String route, String? pushed});
 ///    loads the invitations with the user's token; the id only picks which
 ///    one to emphasise, and a missing or malformed id opens the list alone;
 ///  * with the SOS API on ([sosApiEnabled]), an SOS push opens Home with
-///    that alert's detail screen on top.
+///    that alert's detail screen on top. A `sos_acknowledged` message
+///    (sent to the member who raised it) opens the same alert.
 ///
 /// For SOS, the ids are the backend's own `data.family_id` and `data.sos_id`
 /// (`SosController` -> `NotificationService::notify`, sent as strings). They
@@ -61,7 +63,10 @@ NotificationDestination resolveNotificationDestination(
       pushed: RoutePaths.familyInvitationsFor(invitationId),
     );
   }
-  if (payload.type != NotificationType.sosAlert || !sosApiEnabled) {
+  final isSos =
+      payload.type == NotificationType.sosAlert ||
+      payload.type == NotificationType.sosAcknowledged;
+  if (!isSos || !sosApiEnabled) {
     return (route: route, pushed: null);
   }
   final familyId = notificationPayloadId(payload.data['family_id']);

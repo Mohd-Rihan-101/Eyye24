@@ -18,6 +18,7 @@ import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_alert.dart';
 import '../providers/sos_live_controllers.dart';
 import '../widgets/sos_layout.dart';
+import '../widgets/sos_responses_section.dart';
 
 /// One real SOS alert: `GET /families/{id}/sos/{sos}`, plus Acknowledge
 /// (other members) and Resolve.
@@ -28,7 +29,7 @@ import '../widgets/sos_layout.dart';
 /// as returned. Also opened by a tapped SOS push or Notification Center
 /// card that carries valid `family_id` / `sos_id`
 /// (`resolveNotificationDestination`).
-class SosAlertScreen extends ConsumerWidget {
+class SosAlertScreen extends ConsumerStatefulWidget {
   const SosAlertScreen({
     super.key,
     required this.familyId,
@@ -38,12 +39,44 @@ class SosAlertScreen extends ConsumerWidget {
   final String familyId;
   final String sosId;
 
-  SosAlertKey get _key => (familyId: familyId, sosId: sosId);
+  @override
+  ConsumerState<SosAlertScreen> createState() => _SosAlertScreenState();
+}
+
+/// Owns the screen's lifecycle: the sender's alert is reloaded while open
+/// (SosAlertController polling), paused in the background, reloaded on
+/// resume, and stopped when the screen closes.
+class _SosAlertScreenState extends ConsumerState<SosAlertScreen> {
+  late final AppLifecycleListener _lifecycle;
+  late SosAlertController _controller;
+
+  SosAlertKey get _key => (familyId: widget.familyId, sosId: widget.sosId);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    _controller = ref.read(sosAlertProvider(_key).notifier);
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _current.setAppActive(false),
+      onShow: () => _current.setAppActive(true),
+    );
+  }
+
+  /// The live controller (it is rebuilt when the session changes).
+  SosAlertController get _current =>
+      _controller = ref.read(sosAlertProvider(_key).notifier);
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _controller.stopPolling();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(sosAlertProvider(_key));
-    final controller = ref.read(sosAlertProvider(_key).notifier);
+    final controller = _current;
     final alert = state.alert;
 
     final Widget body;
@@ -133,6 +166,17 @@ class _AlertDetails extends ConsumerWidget {
                   raisedByMe: raisedByMe,
                   acknowledged: state.acknowledged,
                 ),
+                // Who has acknowledged: only for the member who raised it.
+                if (raisedByMe) ...[
+                  const SizedBox(height: 12),
+                  SosResponsesSection(
+                    alert: alert,
+                    isRefreshing: state.isRefreshing,
+                    hasError: state.responsesError,
+                    onRetry: controller.refresh,
+                    myUserId: '$userId',
+                  ),
+                ],
                 if (state.actionError != null) ...[
                   const SizedBox(height: 12),
                   Semantics(

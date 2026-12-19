@@ -14,6 +14,12 @@ enum NotificationType {
   /// app's original name (used in hand-sent FCM HTTP v1 tests) and is still
   /// accepted, as an explicitly listed alias.
   sosAlert('sos', aliases: {'sos_alert'}),
+
+  /// EXPECTED (requested from the backend, not sent today): sent to the
+  /// member who raised an SOS when someone acknowledges it, with
+  /// `sos_id`, `family_id` (and `acknowledged_by`). Only a reason to reload
+  /// that alert; never shown as proof of who acknowledged.
+  sosAcknowledged('sos_acknowledged'),
   unknown('');
 
   const NotificationType(this.wireValue, {this.aliases = const {}});
