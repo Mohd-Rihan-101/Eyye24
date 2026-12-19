@@ -76,6 +76,11 @@ abstract final class RoutePaths {
   /// alone.
   static const String securityPaymentConfirmed = '/security/payment-confirmed';
 
+  /// Plan status for users who may not manage the plan (not a Safe Circle
+  /// admin, no circle, or role unknown): fixed text, the user's own plan
+  /// read-only, never a purchase. Where the plan routes redirect them.
+  static const String securityPlanStatus = '/security/plan-status';
+
   /// Home Quick Actions and Safety Reminder (UI/local state only — no
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
   static const String specialRing = '/special-ring';

@@ -107,6 +107,8 @@ Future<void> _launch(WidgetTester tester, _Device device) async {
         familyRemoteDataSourceProvider.overrideWithValue(
           FakeFamilyRemoteDataSource(),
         ),
+        // The plan prompt is for Safe Circle admins; this account is one.
+        planAdminOverride,
         profileRemoteDataSourceProvider.overrideWithValue(device.profileRemote),
         profilePhotoPickerProvider.overrideWithValue(FakeProfilePhotoPicker()),
         localStoreProvider.overrideWithValue(device.store),

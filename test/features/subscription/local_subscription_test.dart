@@ -215,6 +215,8 @@ void main() {
           subscriptionClockProvider.overrideWithValue(() => _confirmedAt),
           planPaymentGatewayProvider.overrideWithValue(gateway),
           authLocalStorageProvider.overrideWithValue(FakeAuthLocalStorage()),
+          // Buying is admin-only; this account is a Safe Circle admin.
+          planAdminOverride,
         ],
       );
       addTearDown(container.dispose);

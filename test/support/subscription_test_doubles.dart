@@ -4,6 +4,7 @@ import 'package:eyye24_app/features/subscription/data/local_subscription_reposit
 import 'package:eyye24_app/features/subscription/domain/plan_checkout.dart';
 import 'package:eyye24_app/features/subscription/domain/plan_option.dart';
 import 'package:eyye24_app/features/subscription/domain/user_subscription.dart';
+import 'package:eyye24_app/features/subscription/presentation/providers/plan_access_provider.dart';
 import 'package:eyye24_app/features/subscription/presentation/providers/subscription_plans_provider.dart';
 
 import 'demo_test_doubles.dart';
@@ -126,3 +127,9 @@ List<Override> get activeSubscriptionOverrides => [
   ),
   plansOverride(),
 ];
+
+/// "The signed-in account is a Safe Circle admin" (owner or `admin` in a
+/// circle), so the plan purchase UI and actions are open to it. For tests
+/// of the plan and payment flow itself, which are admin-only.
+Override get planAdminOverride =>
+    planAccessProvider.overrideWithValue(PlanAccess.admin);
