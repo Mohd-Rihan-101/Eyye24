@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../auth/presentation/providers/auth_error_mapper.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
@@ -183,6 +184,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
           fallback: 'Could not load your notifications. Please try again.',
         ),
       );
+      await _expireIfUnauthenticated(e);
     }
   }
 
@@ -211,6 +213,16 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
     if (last != null && now.difference(last) < resumeRefreshInterval) return;
     await load();
   }
+
+  /// How often the Notification Center refreshes the server list while it
+  /// is open and the app is in the foreground (the screen's timer).
+  static const Duration openRefreshInterval = Duration(seconds: 45);
+
+  /// The Notification Center's periodic refresh. Same guards as
+  /// [refreshOnResume]: server list only, never while a load is running,
+  /// and never sooner than [resumeRefreshInterval] after the last load of
+  /// any kind (so a pull-to-refresh or a resume just before postpones it).
+  Future<void> refreshWhileOpen() => refreshOnResume();
 
   /// Hides the last error (the screen's dismiss action). The data is
   /// untouched.
@@ -261,6 +273,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
           fallback: 'Could not load more notifications. Please try again.',
         ),
       );
+      await _expireIfUnauthenticated(e);
     }
   }
 
@@ -312,6 +325,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
             fallback: 'Could not mark the notification as read.',
           ),
         );
+        await _expireIfUnauthenticated(e);
         return;
       } finally {
         _markingRead.remove(id);
@@ -355,6 +369,10 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
       AppLogger.warning(
         'Could not mark the tapped notification as read (${e.runtimeType}).',
       );
+      if (e is UnauthorizedException && e.statusCode == 401) {
+        if (!_isStale(session)) await _expireIfUnauthenticated(e);
+        return;
+      }
     } finally {
       _markingRead.remove(id);
     }
@@ -379,6 +397,7 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
             fallback: 'Could not mark your notifications as read.',
           ),
         );
+        await _expireIfUnauthenticated(e);
         return;
       }
       if (_isStale(session)) return;
@@ -387,6 +406,15 @@ class NotificationCenterController extends Notifier<NotificationCenterState> {
     state = state.copyWith(
       items: [for (final item in state.items) item.copyWith(isRead: true)],
     );
+  }
+
+  /// A 401 ends the session (the router then opens Login), as in every
+  /// other feature. Anything else is only shown as an error.
+  Future<void> _expireIfUnauthenticated(Object error) async {
+    if (error is! UnauthorizedException || error.statusCode != 401) return;
+    try {
+      await ref.read(authSessionProvider.notifier).expireSession();
+    } catch (_) {}
   }
 }
 

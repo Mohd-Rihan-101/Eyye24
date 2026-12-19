@@ -9,6 +9,7 @@ import '../../../auth/presentation/providers/auth_session_state.dart';
 import '../../../auth/presentation/providers/logout_hooks.dart';
 import '../../data/device_registration_store.dart';
 import '../../data/device_token_remote_data_source.dart';
+import '../../data/sos_push_fallback.dart';
 import '../../domain/notification_payload.dart';
 import '../../domain/push_message.dart';
 import '../notification_tap_router.dart';
@@ -65,6 +66,12 @@ class PushNotificationController extends Notifier<PushNotificationState> {
 
   /// The backend device record this installation holds for [_activeUserId].
   DeviceRegistration? _registration;
+
+  /// Foreground SOS pushes that arrived while the session was still being
+  /// restored (user not known yet). Replayed through the normal checks once
+  /// a user is signed in; dropped on sign-out. Bounded.
+  final List<PushMessage> _heldSos = [];
+  static const int _maxHeldSos = 5;
 
   @override
   PushNotificationState build() {
@@ -165,6 +172,76 @@ class PushNotificationController extends Notifier<PushNotificationState> {
   /// settings screen after [DeviceTokenSyncStatus.failed].
   Future<void> retryTokenSync() => _enqueue(_syncToken);
 
+  /// "Register again" in Settings: sends `POST /devices/register` once even
+  /// if this token is already recorded as registered, so a record the
+  /// server dropped is restored. Only from a user tap; never repeated
+  /// automatically. If the server answers with a new record id, the old one
+  /// is deleted as on a token refresh, so no duplicate record stays.
+  Future<void> registerAgain() async {
+    if (_activeUserId == null || state.isRegistering) return;
+    state = state.copyWith(isRegistering: true);
+    try {
+      await _enqueue(() => _syncToken(force: true));
+    } finally {
+      if (ref.mounted) state = state.copyWith(isRegistering: false);
+    }
+  }
+
+  /// Re-reads, without prompting, what this phone allows: the notification
+  /// permission, Android's app switch, the SOS channel, and whether FCM has
+  /// a token (yes/no only; the token is never kept, shown or logged).
+  /// Called after sign-in, on app resume and when the Notifications settings
+  /// open. Does nothing before [start] or while signed out.
+  /// [includePermission] is false right after sign-in, where the prompt
+  /// itself has just reported the permission.
+  Future<void> refreshDeliveryHealth({bool includePermission = true}) async {
+    if (!_started || _activeUserId == null) return;
+    final messaging = ref.read(pushMessagingClientProvider);
+    try {
+      final permission = includePermission
+          ? await messaging.currentPermission()
+          : null;
+      final check = await ref
+          .read(localNotificationPresenterProvider)
+          .checkDelivery();
+      bool? hasToken;
+      try {
+        final token = await messaging.getToken();
+        hasToken = token != null && token.isNotEmpty;
+      } catch (_) {
+        hasToken = false;
+      }
+      if (!ref.mounted || _activeUserId == null) return;
+      state = state.copyWith(
+        permission: permission,
+        appNotificationsEnabled: check.appEnabled,
+        sosChannel: check.sosChannel,
+        hasToken: hasToken,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.error(
+        'Could not check notification settings.',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  /// Shows a LOCAL test notification on the SOS channel, so the sound,
+  /// vibration and heads-up display can be checked on this phone. Nothing is
+  /// sent to the server or to FCM, and nobody is alerted.
+  Future<void> showTestSosNotification() {
+    return ref
+        .read(localNotificationPresenterProvider)
+        .show(
+          id: 0x5e5,
+          channel: AppNotificationChannel.sosAlerts,
+          title: 'Test SOS alert',
+          body: 'This is a test on this phone only. Nobody was alerted.',
+          payload: '{"type":"eyye24_local_test"}',
+        );
+  }
+
   void _onSessionChanged(AuthSessionState session) {
     final userId = session.user?.id;
     switch (session.status) {
@@ -196,6 +273,11 @@ class PushNotificationController extends Notifier<PushNotificationState> {
     }
     _activeUserId = userId;
     _registration = await ref.read(deviceRegistrationStoreProvider).read(userId);
+    final registeredAt = _registration?.registeredAt;
+    state = registeredAt == null
+        ? state.copyWith(clearLastRegisteredAt: true)
+        : state.copyWith(lastRegisteredAt: registeredAt);
+    _replayHeldSos();
 
     try {
       final permission = await ref
@@ -208,15 +290,36 @@ class PushNotificationController extends Notifier<PushNotificationState> {
     // Registered even when permission is denied: delivery then resumes on
     // its own if the user later enables notifications in system settings.
     await _syncToken();
+    unawaited(refreshDeliveryHealth(includePermission: false));
   }
 
   Future<void> _onSignedOut() async {
     _activeUserId = null;
     _registration = null;
     _handledMessageIds.clear();
+    _heldSos.clear();
     if (_mayHaveToken) await _invalidateToken();
-    state = state.copyWith(tokenSync: DeviceTokenSyncStatus.idle);
+    state = state.copyWith(
+      tokenSync: DeviceTokenSyncStatus.idle,
+      clearLastRegisteredAt: true,
+    );
   }
+
+  void _replayHeldSos() {
+    if (_heldSos.isEmpty) return;
+    final held = [..._heldSos];
+    _heldSos.clear();
+    held.forEach(_onForegroundMessage);
+  }
+
+  /// The session is still being restored or could not be checked: the user
+  /// may well be signed in, so an SOS is held rather than dropped.
+  bool get _sessionUndecided => switch (ref.read(authSessionProvider).status) {
+    AuthSessionStatus.unknown ||
+    AuthSessionStatus.restoring ||
+    AuthSessionStatus.restoreFailed => true,
+    _ => false,
+  };
 
   Future<void> _invalidateToken() async {
     _registration = null;
@@ -228,7 +331,7 @@ class PushNotificationController extends Notifier<PushNotificationState> {
     }
   }
 
-  Future<void> _syncToken({String? refreshedToken}) async {
+  Future<void> _syncToken({String? refreshedToken, bool force = false}) async {
     final userId = _activeUserId;
     if (userId == null) return;
 
@@ -256,6 +359,7 @@ class PushNotificationController extends Notifier<PushNotificationState> {
       return;
     }
     _mayHaveToken = true;
+    state = state.copyWith(hasToken: true);
     // The token itself is never logged or printed, in any build.
 
     final remote = ref.read(deviceTokenRemoteDataSourceProvider);
@@ -271,7 +375,7 @@ class PushNotificationController extends Notifier<PushNotificationState> {
     }
 
     final previous = _registration;
-    if (previous != null && previous.token == token) {
+    if (!force && previous != null && previous.token == token) {
       // Already registered for this user (e.g. a restored session after an
       // app restart): no repeated call.
       state = state.copyWith(
@@ -309,11 +413,17 @@ class PushNotificationController extends Notifier<PushNotificationState> {
       return;
     }
 
-    final registration = DeviceRegistration(deviceId: deviceId, token: token);
+    final registeredAt = ref.read(pushClockProvider)().toUtc();
+    final registration = DeviceRegistration(
+      deviceId: deviceId,
+      token: token,
+      registeredAt: registeredAt,
+    );
     _registration = registration;
     await ref.read(deviceRegistrationStoreProvider).write(userId, registration);
     state = state.copyWith(
       tokenSync: DeviceTokenSyncStatus.registered,
+      lastRegisteredAt: registeredAt,
       clearError: true,
     );
 
@@ -351,16 +461,41 @@ class PushNotificationController extends Notifier<PushNotificationState> {
   void _onForegroundMessage(PushMessage message) {
     final payload = NotificationPayload.fromData(message.data);
     final userId = _activeUserId;
-    // Nobody signed in, or addressed to another account: a leftover from a
-    // previous session on this device — never shown to the current user.
-    if (userId == null) return;
+    if (userId == null) {
+      // The session may still be restoring (e.g. a push at app start): an
+      // SOS is held and replayed once a user is known, then checked like
+      // any other message. Anything else, or a signed-out device, is never
+      // shown.
+      if (payload.type == NotificationType.sosAlert &&
+          _sessionUndecided &&
+          _heldSos.length < _maxHeldSos) {
+        _heldSos.add(message);
+      }
+      return;
+    }
+    // Addressed to another account: a leftover from a previous session on
+    // this device — never shown to the current user.
     final recipient = payload.recipientUserId;
     if (recipient != null && recipient != userId) return;
 
     final messageId = message.messageId;
     if (messageId != null && !_handledMessageIds.add(messageId)) return;
 
-    if (!message.hasNotification) return; // Data-only: nothing to display.
+    if (!message.hasNotification) {
+      // Data-only: nothing to display, except an SOS, which is shown on the
+      // SOS channel with fixed app text (not listed: the server inbox has
+      // its own record of it).
+      unawaited(
+        showDataOnlySosFallback(
+          message,
+          ref.read(localNotificationPresenterProvider),
+        ).catchError((Object error, StackTrace stackTrace) {
+          _fail('Could not display a notification.', error, stackTrace);
+          return false;
+        }),
+      );
+      return;
+    }
     // Listed in the in-app Notification Center on every platform, whether or
     // not the OS also presents it.
     ref.read(notificationCenterProvider.notifier).addFromPush(message, payload);

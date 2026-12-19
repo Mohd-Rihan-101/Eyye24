@@ -35,6 +35,11 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   Future<SosAlert> Function(String familyId)? triggerImpl;
   SosAlert details = sosTestAlert();
   Object? detailsError;
+
+  /// Per-alert answers for `fetchDetails`, checked before [detailsError] /
+  /// [details] (several alerts with different statuses).
+  final Map<String, SosAlert> detailsById = {};
+  final Map<String, Object> detailsErrorById = {};
   Object? acknowledgeError;
   Object? resolveError;
 
@@ -62,8 +67,10 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   }) async {
     detailCalls.add(sosId);
     alertFamilyIds.add(familyId);
+    final byIdError = detailsErrorById[sosId];
+    if (byIdError != null) throw byIdError;
     if (detailsError != null) throw detailsError!;
-    return details;
+    return detailsById[sosId] ?? details;
   }
 
   @override

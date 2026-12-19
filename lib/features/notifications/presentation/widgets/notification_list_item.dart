@@ -4,6 +4,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_icon_badge.dart';
 import '../../domain/app_notification.dart';
+import '../providers/inbox_sos_status_controller.dart';
 import '../utils/notification_time.dart';
 
 /// Icon and colors for a category, from the semantic palette.
@@ -52,6 +53,7 @@ class NotificationListItem extends StatelessWidget {
     required this.notification,
     this.onTap,
     this.now,
+    this.sosStatus,
   });
 
   final AppNotification notification;
@@ -60,11 +62,17 @@ class NotificationListItem extends StatelessWidget {
   /// Reference time for the relative timestamp; defaults to the current time.
   final DateTime? now;
 
+  /// For an SOS record: what the server said about its alert when it was
+  /// last checked (see `InboxSosStatusController`). Null = not checked; the
+  /// row then shows no status. A resolved alert is not styled as urgent.
+  final InboxSosStatus? sosStatus;
+
   @override
   Widget build(BuildContext context) {
     final category = notification.category;
     final style = _styleFor(category);
-    final urgent = category.isUrgent;
+    final urgent = category.isUrgent && sosStatus != InboxSosStatus.resolved;
+    final statusLabel = category.isUrgent ? _sosStatusLabel(sosStatus) : null;
     final unread = !notification.isRead;
     final time = formatNotificationTime(notification.receivedAt, now: now);
 
@@ -94,6 +102,7 @@ class NotificationListItem extends StatelessWidget {
         category.label,
         if (notification.title != category.label) notification.title,
         if (notification.message.isNotEmpty) notification.message,
+        ?statusLabel,
         time,
       ].join('. '),
       child: Material(
@@ -163,6 +172,11 @@ class NotificationListItem extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (urgent) const _UrgentTag(),
+                          if (statusLabel != null)
+                            _SosStatusTag(
+                              label: statusLabel,
+                              active: sosStatus == InboxSosStatus.active,
+                            ),
                           Text(
                             '${category.label} · $time',
                             style: AppTextStyles.bodySmall.copyWith(
@@ -177,6 +191,43 @@ class NotificationListItem extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fixed app text for an SOS record's server status. Null = not checked.
+String? _sosStatusLabel(InboxSosStatus? status) => switch (status) {
+  InboxSosStatus.active => 'Active',
+  InboxSosStatus.resolved => 'Resolved',
+  InboxSosStatus.checking => 'Checking status…',
+  InboxSosStatus.unavailable => 'Status unavailable',
+  null => null,
+};
+
+class _SosStatusTag extends StatelessWidget {
+  const _SosStatusTag({required this.label, required this.active});
+
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: ValueKey('sos-status-$label'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: active ? AppColors.sosEmergencyBackground : AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: active ? AppColors.sosEmergency : AppColors.border,
+        ),
+      ),
+      child: Text(
+        label,
+        style: AppTextStyles.labelSmall.copyWith(
+          color: active ? AppColors.sosEmergency : AppColors.textSecondary,
         ),
       ),
     );

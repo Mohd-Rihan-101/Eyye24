@@ -2,8 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/notification_center_controller.dart';
+import '../providers/push_notification_controller.dart';
 
-/// Reloads the notification inbox and unread count when the app returns to
+/// Reloads the notification inbox and unread count, and re-reads the
+/// phone's notification settings, when the app returns to
 /// the foreground ([NotificationCenterController.refreshOnResume]: server
 /// list only, throttled). With the inbox API off this does nothing.
 ///
@@ -25,8 +27,12 @@ class _InboxResumeRefresherState extends ConsumerState<InboxResumeRefresher> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onResume: () =>
-          ref.read(notificationCenterProvider.notifier).refreshOnResume(),
+      onResume: () {
+        ref.read(notificationCenterProvider.notifier).refreshOnResume();
+        // The user may have changed notification settings meanwhile (no
+        // prompt, no server call; a no-op before push setup has started).
+        ref.read(pushNotificationControllerProvider.notifier).refreshDeliveryHealth();
+      },
     );
   }
 
