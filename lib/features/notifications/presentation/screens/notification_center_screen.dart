@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -12,6 +13,8 @@ import '../../../../core/widgets/app_feature_placeholder.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
+import '../../../sos/domain/own_active_sos.dart';
+import '../../../sos/presentation/providers/own_active_sos_controller.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
 import '../../../sos/presentation/providers/sos_live_controllers.dart';
 import '../../domain/app_notification.dart';
@@ -131,9 +134,74 @@ class _NotificationCenterScreenState
       body = RefreshIndicator(onRefresh: _refresh, child: body);
     }
 
+    // The user's OWN active SOS is not in the inbox (the server notifies
+    // the other members), so it is listed on top from what this device
+    // remembers, whatever the inbox shows.
+    final own = ref.watch(ownActiveSosProvider);
+    if (own.isNotEmpty) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _SectionHeading(
+                  key: ValueKey('notification-section-own-sos'),
+                  title: 'Your SOS',
+                ),
+                for (final entry in own)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: NotificationListItem(
+                      key: ValueKey('own-sos-${entry.record.sosId}'),
+                      notification: ownSosNotification(entry.record),
+                      sosStatus: ownSosInboxStatus(entry.check),
+                      onTap: () => context.push(
+                        RoutePaths.sosAlertFor(
+                          entry.record.familyId,
+                          entry.record.sosId,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
+
     return AppScaffold(title: 'Notifications', body: body);
   }
 }
+
+/// The user's own remembered SOS as a list entry, shown with the same
+/// [NotificationListItem] as an inbox SOS. Read (no unread dot): it is the
+/// user's own alert, not something new to them.
+AppNotification ownSosNotification(OwnActiveSos record) {
+  final circle = record.circleName;
+  return AppNotification(
+    id: 'own-sos-${record.familyId}-${record.sosId}',
+    category: AppNotificationCategory.sosAlert,
+    title: circle == null
+        ? 'You raised an SOS'
+        : 'You raised an SOS in $circle',
+    message: 'Tap to open it and mark yourself safe.',
+    receivedAt: record.triggeredAt.toLocal(),
+    isRead: true,
+  );
+}
+
+/// The existing status labels: Active / Checking status… / Status
+/// unavailable. Never "Resolved" (a resolved alert is no longer listed).
+InboxSosStatus ownSosInboxStatus(OwnSosCheck check) => switch (check) {
+  OwnSosCheck.active => InboxSosStatus.active,
+  OwnSosCheck.checking => InboxSosStatus.checking,
+  OwnSosCheck.couldNotCheck => InboxSosStatus.unavailable,
+};
 
 /// What the list does and does not contain, for each source.
 String? _scopeNote(NotificationHistorySource source) {

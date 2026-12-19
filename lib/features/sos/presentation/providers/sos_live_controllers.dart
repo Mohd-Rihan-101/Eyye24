@@ -5,6 +5,8 @@ import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../data/sos_location_reader.dart';
 import '../../domain/sos_alert.dart';
 import '../../domain/sos_backend_contract.dart';
+import '../../../family/presentation/providers/family_controller.dart';
+import 'own_active_sos_controller.dart';
 import 'sos_api_providers.dart';
 
 // State for the REAL SOS flow (every production build; `EYYE24_SOS_API` in
@@ -92,6 +94,7 @@ class SosSendController extends Notifier<SosSendState> {
     final remote = ref.read(sosRemoteDataSourceProvider);
     if (remote == null || state.isSending) return null;
     final session = _session;
+    final userId = ref.read(authSessionProvider).user?.id;
     _last = (familyId: familyId, message: message);
     // Taken now: a fix that arrives after this point is ignored.
     final attempt = _location;
@@ -129,6 +132,19 @@ class SosSendController extends Notifier<SosSendState> {
         prepareLocation();
       }
       return result;
+    }
+    // Remember the confirmed alert for the sender BEFORE anything else, so
+    // it stays reachable from Home and Notifications even if this screen
+    // is left (or the session changed meanwhile: then it is saved for the
+    // account that raised it).
+    if (userId != null && ref.mounted) {
+      ref
+          .read(ownActiveSosProvider.notifier)
+          .remember(
+            result.alert!,
+            userId: userId,
+            circleName: ref.read(familyProvider).groupById(familyId)?.name,
+          );
     }
     if (_isStale(session)) return null;
     state = SosSendState(status: SosSendStatus.sent, result: result);
@@ -242,8 +258,12 @@ class SosAlertController extends Notifier<SosAlertState> {
       );
       if (_isStale(session)) return;
       state = state.copyWith(alert: alert, isLoading: false);
+      _reportToOwnSos(alert);
     } catch (e) {
       if (_isStale(session)) return;
+      if (isOwnSosGone(e)) {
+        ref.read(ownActiveSosProvider.notifier).reportGone(key);
+      }
       state = state.copyWith(
         isLoading: false,
         loadError: describeSosAlertError(
@@ -312,6 +332,8 @@ class SosAlertController extends Notifier<SosAlertState> {
       );
       if (_isStale(session)) return;
       state = state.copyWith(alert: alert.asResolved(), clearBusy: true);
+      // Confirmed by the server: the sender's banner and bell item go.
+      ref.read(ownActiveSosProvider.notifier).forget(key);
     } catch (e) {
       if (_isStale(session)) return;
       state = state.copyWith(
@@ -342,10 +364,16 @@ class SosAlertController extends Notifier<SosAlertState> {
       );
       if (_isStale(session)) return;
       state = state.copyWith(alert: alert);
+      _reportToOwnSos(alert);
     } catch (_) {
       // Keep the confirmed state; pull to refresh retries.
     }
   }
+
+  /// Keeps the sender's remembered alert (if this is one) in step with
+  /// what the server just said about it.
+  void _reportToOwnSos(SosAlert alert) =>
+      ref.read(ownActiveSosProvider.notifier).reportStatus(alert);
 }
 
 final sosAlertProvider = NotifierProvider.autoDispose

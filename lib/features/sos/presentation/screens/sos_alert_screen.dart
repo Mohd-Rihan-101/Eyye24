@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -55,7 +57,17 @@ class SosAlertScreen extends ConsumerWidget {
     } else {
       body = _AlertDetails(alert: alert, state: state, controller: controller);
     }
-    return AppScaffold(title: 'SOS Alert', body: body);
+    // Back is always allowed and lands on Home, where an unresolved own SOS
+    // stays as a banner. Normally Home is underneath; if this screen is the
+    // only page (opened directly), Back goes Home instead of closing the
+    // app.
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go(RoutePaths.home);
+      },
+      child: AppScaffold(title: 'SOS Alert', body: body),
+    );
   }
 }
 

@@ -22,6 +22,7 @@ import 'package:eyye24_app/features/notifications/presentation/widgets/notificat
 import 'package:eyye24_app/features/safety_reminder/presentation/screens/safety_reminder_screen.dart';
 import 'package:eyye24_app/features/screen_time/presentation/screens/screen_time_screen.dart';
 import 'package:eyye24_app/features/special_ring/presentation/screens/special_ring_screen.dart';
+import 'package:eyye24_app/features/sos/presentation/providers/own_active_sos_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
 
@@ -29,6 +30,7 @@ import 'package:eyye24_app/core/storage/local_store.dart';
 
 import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../sos/sos_test_doubles.dart';
 
 /// Home uses go_router (profile header button, Safe Circle card, Safety
 /// Status "continue setup") and Riverpod (familyProvider and
@@ -559,6 +561,27 @@ void main() {
 
       expect(find.text('No notifications yet'), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('my own active SOS keeps the bell red, with the banner; '
+        'it clears once forgotten', (tester) async {
+      await tester.pumpWidget(_wrap(null, true, true));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+
+      final own = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      ).read(ownActiveSosProvider.notifier);
+      own.remember(sosTestAlert(), userId: 1);
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.notification_important_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-own-sos-banner')), findsOneWidget);
+
+      own.forget((familyId: '10', sosId: '501'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-own-sos-banner')), findsNothing);
     });
 
     testWidgets('small screen with a badge does not overflow', (tester) async {
