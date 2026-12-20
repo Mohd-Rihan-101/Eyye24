@@ -453,21 +453,18 @@ void main() {
           ),
         ),
       );
+      // CHANGED 2026-12-20 (one-tap SOS): there is no Review / Send SOS
+      // Alert step any more; the countdown starts as the screen opens.
       await tester.pumpAndSettle();
       expect(service.currentPositionCalls, hasLength(1), reason: 'warm-up');
-
-      await tester.ensureVisible(find.text('Review Alert'));
-      await tester.tap(find.text('Review Alert'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Send SOS Alert'));
-      await tester.pump();
-      expect(service.currentPositionCalls, hasLength(1), reason: 'kept');
+      expect(find.byKey(const ValueKey('sos-countdown')), findsOneWidget);
 
       service.currentCompleter!.complete(_fix(now: DateTime.now().toUtc()));
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      expect(service.currentPositionCalls, hasLength(1), reason: 'kept');
       expect(sos.triggerLocations.single, isNotNull);
-      expect(find.text('Included in the alert'), findsOneWidget);
+      expect(find.text('Location included'), findsOneWidget);
     });
 
     test('the sent result says WHY there is no location', () async {
@@ -489,9 +486,12 @@ void main() {
       container.listen(sosSendProvider, (_, _) {});
       container.read(sosSendProvider.notifier).prepareLocation();
       await pumpEventQueue();
-      final result = await container
-          .read(sosSendProvider.notifier)
-          .send(familyId: '10');
+      // CHANGED 2026-12-20 (one-tap SOS): send() became sendToCircles(),
+      // which returns one result per circle.
+      final sent = await container.read(sosSendProvider.notifier).sendToCircles(
+        [const FamilyGroup(id: '10', name: 'my family')],
+      );
+      final result = sent?.results.single.result;
       expect(result?.locationIncluded, isFalse);
       expect(
         result?.locationMissingReason,

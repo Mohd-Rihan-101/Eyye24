@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/exceptions.dart';
@@ -7,6 +9,7 @@ import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../domain/family_group.dart';
 import 'family_providers.dart';
 import 'family_state.dart';
+import '../utils/family_errors.dart';
 
 /// What happened when Create was tapped — the screen navigates on it.
 enum CreateFamilyOutcome {
@@ -163,6 +166,16 @@ class FamilyController extends Notifier<FamilyState> {
       );
       return const CreateFamilyResult(CreateFamilyOutcome.invalid);
     }
+    // One Safe Circle per user: never ask the server for a second one.
+    // (Unknown is not refused here: the create screens do not offer the
+    // form until it is known, and the server has the final word.)
+    if (state.ownsCircle == true) {
+      state = state.copyWith(
+        createGroupError: oneCircleLimitMessage,
+        createFieldErrors: const {},
+      );
+      return const CreateFamilyResult(CreateFamilyOutcome.failed);
+    }
 
     final session = _session;
     state = state.copyWith(
@@ -193,6 +206,11 @@ class FamilyController extends Notifier<FamilyState> {
         clearCreateError: fieldErrors.isNotEmpty,
         createFieldErrors: fieldErrors,
       );
+      // A refusal may mean the user already owns a circle (the one-circle
+      // rule, enforced by the server): re-read the list so every create
+      // entry point sees it.
+      final status = familyErrorStatus(e);
+      if (status == 403 || status == 409) unawaited(loadFamilies());
       return const CreateFamilyResult(CreateFamilyOutcome.failed);
     }
     if (_isStale(session)) {
@@ -265,9 +283,15 @@ class FamilyController extends Notifier<FamilyState> {
   /// tell whether the backend created the family (no response, an
   /// unreadable one, or a server error).
   String _describeCreateError(Object error) {
-    final message = describeAuthError(
+    // The server's own reason when it sent one (e.g. "You already have a
+    // Safe Circle"); otherwise a fixed text for a refusal.
+    final message = describeFamilyError(
       error,
       fallback: 'Could not create your family. Please try again.',
+      statusDefaults: const {
+        403: createRefusedMessage,
+        409: oneCircleLimitMessage,
+      },
     );
     final outcomeUnknown =
         error is RequestTimeoutException ||

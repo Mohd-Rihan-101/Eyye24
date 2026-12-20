@@ -134,10 +134,10 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
-/// Review → Send → full countdown → result.
+// CHANGED 2026-12-20 (one-tap SOS): no Review / Send SOS Alert steps;
+// the countdown starts when /sos opens.
+/// The full countdown → result.
 Future<void> _sendThroughCountdown(WidgetTester tester) async {
-  await _tap(tester, 'Review Alert');
-  await _tap(tester, 'Send SOS Alert');
   await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
 }
@@ -252,16 +252,22 @@ void main() {
         testWidgets('production, EYYE24_SOS_API=$flag, demo mode=$demo: /sos '
             'is the real flow, never the demo', (tester) async {
           await _open(tester, sosFlag: flag, demoMode: demo);
+          // CHANGED 2026-12-20 (one-tap SOS): the countdown screen's
+          // fixed explanation replaces the compose step's REAL notice.
           expect(
-            find.textContaining('This sends a REAL alert'),
+            find.textContaining('Your Safe Circle will be alerted'),
             findsOneWidget,
           );
+          expect(find.byKey(const ValueKey('sos-countdown')), findsOneWidget);
           expect(find.text('What is the emergency?'), findsNothing);
           expect(find.textContaining('Demo mode'), findsNothing);
           expect(
             find.textContaining('not available in this build'),
             findsNothing,
           );
+          await _tap(tester, 'Cancel');
+          await tester.pumpAndSettle();
+          expect(sos.triggers, isEmpty);
         });
       }
     }
@@ -274,7 +280,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('What is the emergency?'), findsNothing);
-      expect(find.textContaining('REAL alert'), findsNothing);
+      expect(find.byKey(const ValueKey('sos-countdown')), findsNothing);
     });
   });
 
@@ -287,17 +293,19 @@ void main() {
 
       expect(sos.triggerLocations, [(lat: 28.4595, lng: 77.0266)]);
       expect(find.text('SOS alert sent'), findsOneWidget);
-      expect(find.text('Included in the alert'), findsOneWidget);
+      expect(find.text('Location included'), findsOneWidget);
       expect(location.requestCount, 0, reason: 'never prompts');
+      expect(find.byKey(const ValueKey('sos-allow-location')), findsNothing);
     });
 
+    // CHANGED 2026-12-20 (one-tap SOS): nothing is shown or asked before
+    // the send; the "Allow Location" prompt comes after it.
     testWidgets('permission denied: the alert is still sent, without '
         'location, and nothing prompts during the countdown', (tester) async {
       location.access = const LocationAccess(LocationAccessStatus.denied);
       location.current = _fix();
       await _open(tester);
-      expect(find.textContaining('sent without your location'), findsOneWidget);
-      expect(find.text('Allow Location'), findsOneWidget);
+      expect(find.text('Allow Location'), findsNothing);
 
       await _sendThroughCountdown(tester);
       expect(sos.triggers, hasLength(1));
@@ -305,32 +313,49 @@ void main() {
       expect(location.requestCount, 0);
       expect(location.currentPositionCalls, isEmpty);
       expect(find.text('SOS alert sent'), findsOneWidget);
-      expect(find.textContaining('Not included'), findsOneWidget);
+      expect(
+        find.text(
+          'Sent without your location. Location permission is off for '
+          'EYYE24.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Allow Location'), findsOneWidget);
+      expect(location.requestCount, 0, reason: 'only when tapped');
     });
 
-    testWidgets('location services off: sent without location; the compose '
-        'step offers to open the location settings', (tester) async {
+    // CHANGED 2026-12-20 (one-tap SOS): the offer comes after the send.
+    testWidgets('location services off: sent without location; the sent '
+        'screen then offers to open the location settings', (tester) async {
       location.access = const LocationAccess(
         LocationAccessStatus.serviceDisabled,
       );
       await _open(tester);
-      await _tap(tester, 'Turn On Location');
-      expect(location.openedLocationSettings, 1);
-
       await _sendThroughCountdown(tester);
       expect(sos.triggerLocations, [null]);
       expect(find.text('SOS alert sent'), findsOneWidget);
+      expect(
+        find.textContaining('Location is turned off on this phone'),
+        findsOneWidget,
+      );
+
+      await _tap(tester, 'Turn On Location');
+      expect(location.openedLocationSettings, 1);
     });
 
-    testWidgets('Allow Location asks for permission only when tapped, on the '
-        'compose step', (tester) async {
+    // CHANGED 2026-12-20 (one-tap SOS): the prompt is after the send.
+    testWidgets('Allow Location asks for permission only when tapped, after '
+        'the alert was sent', (tester) async {
       location.access = const LocationAccess(LocationAccessStatus.denied);
       location.afterRequest = grantedPrecise;
       await _open(tester);
+      await _sendThroughCountdown(tester);
+      expect(location.requestCount, 0);
       await _tap(tester, 'Allow Location');
       await tester.pumpAndSettle();
       expect(location.requestCount, 1);
-      expect(find.textContaining('never delayed'), findsOneWidget);
+      expect(sos.triggers, hasLength(1), reason: 'nothing resent');
+      expect(find.text('Allow Location'), findsNothing);
     });
 
     testWidgets('slow fix: the alert goes out when the countdown ends, '
@@ -418,7 +443,7 @@ void main() {
       await _tap(tester, 'Send Again');
       await tester.pumpAndSettle();
       expect(sos.triggerLocations, [null, (lat: 1.0, lng: 2.0)]);
-      expect(find.text('Included in the alert'), findsOneWidget);
+      expect(find.text('Location included'), findsOneWidget);
     });
 
     testWidgets('a double tap on Send Again sends one alert', (tester) async {
@@ -544,8 +569,7 @@ void main() {
         return sosTestAlert(familyId: familyId);
       };
       await _open(tester);
-      await _tap(tester, 'Review Alert');
-      await _tap(tester, 'Send SOS Alert');
+      // CHANGED 2026-12-20 (one-tap SOS): the countdown starts on open.
       await tester.pump(const Duration(seconds: 3));
       // The spinner animates while waiting, so no pumpAndSettle here.
       await tester.pump(const Duration(seconds: 20));

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/family/domain/family_group.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
+import 'package:eyye24_app/features/sos/presentation/providers/own_active_sos_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
@@ -63,6 +66,14 @@ Widget _app({
           builder: (context, state) => const SosRouteScreen(),
         ),
         GoRoute(
+          path: RoutePaths.familyCreate,
+          builder: (context, state) => const Text('CREATE FORM'),
+        ),
+        GoRoute(
+          path: RoutePaths.familyInvite,
+          builder: (context, state) => Text('INVITE ${state.extra}'),
+        ),
+        GoRoute(
           path: RoutePaths.sosAlert,
           builder: (context, state) => SosAlertScreen(
             familyId: state.pathParameters['familyId']!,
@@ -91,10 +102,10 @@ Future<void> _open(WidgetTester tester, {bool flag = true}) async {
   await tester.pumpAndSettle();
 }
 
-/// Review → Send → full countdown → result.
+// CHANGED 2026-12-20 (one-tap SOS): no Review / Send SOS Alert steps; the
+// countdown starts when /sos opens.
+/// The full countdown → result.
 Future<void> _sendThroughCountdown(WidgetTester tester) async {
-  await _tap(tester, 'Review Alert');
-  await _tap(tester, 'Send SOS Alert');
   await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
 }
@@ -131,12 +142,23 @@ void main() {
       );
     });
 
+    // CHANGED 2026-12-20 (one-tap SOS): the real flow has no compose step;
+    // its countdown screen (with the fixed explanation) opens at once.
     testWidgets('flag on: the real flow, clearly labelled', (tester) async {
       await _open(tester);
-      expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sos-countdown')), findsOneWidget);
+      expect(
+        find.text(
+          'Your Safe Circle will be alerted. This does not contact '
+          'emergency services.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('What is the emergency?'), findsNothing);
       expect(find.textContaining('Demo mode'), findsNothing);
       expect(find.textContaining('EYYE24_SOS_API'), findsNothing);
+      await _tap(tester, 'Cancel');
+      await tester.pumpAndSettle();
     });
 
     testWidgets('flag on: stays on the real flow after rebuilds, never '
@@ -144,103 +166,249 @@ void main() {
       await _open(tester);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
+      expect(find.text('SOS alert sent'), findsOneWidget);
       expect(find.textContaining('Demo mode'), findsNothing);
     });
   });
 
-  group('sending (fake API)', () {
-    testWidgets('one Safe Circle is preselected; the alert is sent once, only '
-        'after the countdown, with the message', (tester) async {
+  // NEW 2026-12-20 (one-tap SOS, docs/ONE_TAP_SOS_AND_SINGLE_CIRCLE.md):
+  // replaces the compose → review → Send SOS Alert tests.
+  group('one-tap sending (fake API)', () {
+    testWidgets('the Home tap is the only action: a 3-second countdown, then '
+        'ONE alert with the default message, and the sent screen', (
+      tester,
+    ) async {
       await _open(tester);
-      await tester.enterText(find.byType(TextField), '  Need help at home ');
-      await _tap(tester, 'Review Alert');
-      expect(find.text('The Smiths'), findsOneWidget);
-
-      await _tap(tester, 'Send SOS Alert');
-      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('3'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('2'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
       expect(sos.triggers, isEmpty, reason: 'nothing before the countdown ends');
 
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
-
-      expect(sos.triggers, [(familyId: '10', message: 'Need help at home')]);
+      expect(sos.triggers, [(familyId: '10', message: 'Need emergency help')]);
       expect(find.text('SOS alert sent'), findsOneWidget);
       expect(find.textContaining('not guaranteed'), findsOneWidget);
+      expect(find.text('View Alert'), findsOneWidget);
+
+      // Nothing more is ever sent by itself.
+      await tester.pump(const Duration(seconds: 10));
+      expect(sos.triggers, hasLength(1));
     });
 
-    testWidgets('cancelling the countdown sends nothing', (tester) async {
-      await _open(tester);
-      await _tap(tester, 'Review Alert');
-      await _tap(tester, 'Send SOS Alert');
-      await tester.pump(const Duration(seconds: 1));
-      await _tap(tester, 'Cancel');
-      await tester.pump(const Duration(seconds: 5));
-
-      expect(sos.triggers, isEmpty);
-      expect(find.text('Review your alert'), findsOneWidget);
-    });
-
-    testWidgets('a double tap on Send starts one countdown, so Cancel still '
-        'sends nothing', (tester) async {
-      await _open(tester);
-      await _tap(tester, 'Review Alert');
-      // Both taps land before the screen rebuilds.
-      await tester.tap(find.text('Send SOS Alert'));
-      await tester.tap(find.text('Send SOS Alert'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await _tap(tester, 'Cancel');
-      await tester.pump(const Duration(seconds: 5));
-
-      expect(sos.triggers, isEmpty);
-      expect(find.text('Review your alert'), findsOneWidget);
-    });
-
-    testWidgets('a double tap on Send still sends exactly one alert',
+    testWidgets('Cancel during the countdown sends nothing and returns Home',
         (tester) async {
       await _open(tester);
-      await _tap(tester, 'Review Alert');
-      await tester.tap(find.text('Send SOS Alert'));
-      await tester.tap(find.text('Send SOS Alert'));
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _tap(tester, 'Cancel');
+      await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 5));
+
+      expect(sos.triggers, isEmpty);
+      expect(find.text('OPEN SOS'), findsOneWidget);
+      expect(find.text('Cancelled. Nothing was sent.'), findsOneWidget);
+    });
+
+    testWidgets('Back during the countdown cancels: nothing is sent',
+        (tester) async {
+      await _open(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(sos.triggers, isEmpty);
+      expect(find.text('OPEN SOS'), findsOneWidget);
+    });
+
+    testWidgets('a double tap on the Home card opens one countdown and sends '
+        'ONE alert', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OPEN SOS'));
+      await tester.tap(find.text('OPEN SOS'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
 
       expect(sos.triggers, hasLength(1));
       expect(find.text('SOS alert sent'), findsOneWidget);
+      expect(find.byType(SosLiveScreen), findsOneWidget);
+      await _tap(tester, 'Done');
+      await tester.pumpAndSettle();
+      expect(find.text('OPEN SOS'), findsOneWidget, reason: 'one screen only');
+      expect(sos.triggers, hasLength(1));
     });
 
-    testWidgets('with several Safe Circles one must be chosen; no empty '
-        'message is sent', (tester) async {
-      families = FakeFamilyRemoteDataSource([
-        const FamilyGroup(id: '10', name: 'The Smiths', typeValue: 'home'),
-        const FamilyGroup(id: '11', name: 'Grandparents', typeValue: 'villa'),
-      ]);
+    testWidgets('Back while sending does not leave or send again; app '
+        'resume after the send sends nothing', (tester) async {
+      final pending = Completer<void>();
+      sos.triggerImpl = (familyId) async {
+        await pending.future;
+        return sosTestAlert(familyId: familyId);
+      };
       await _open(tester);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Sending…'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('Sending…'), findsOneWidget);
 
-      await _tap(tester, 'Review Alert');
-      expect(find.text('Choose a Safe Circle'), findsOneWidget);
-      expect(find.text('Review your alert'), findsNothing);
-
-      await _tap(tester, 'Grandparents');
-      await _sendThroughCountdown(tester);
-      expect(sos.triggers, [(familyId: '11', message: null)]);
+      pending.complete();
+      await tester.pumpAndSettle();
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(sos.triggers, hasLength(1));
+      expect(find.text('SOS alert sent'), findsOneWidget);
     });
 
-    testWidgets('no Safe Circle: nothing can be sent', (tester) async {
+    testWidgets('the confirmed alert is remembered for the sender (Home '
+        'banner and bell)', (tester) async {
+      await _open(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      );
+      final own = container.read(ownActiveSosProvider);
+      expect(own.single.record.key, (familyId: '10', sosId: '501'));
+      expect(own.single.record.circleName, 'The Smiths');
+    });
+
+    testWidgets('no Safe Circle: nothing is sent; "Create your Safe Circle '
+        'first" opens the create form', (tester) async {
       families = FakeFamilyRemoteDataSource();
       await _open(tester);
-      expect(find.textContaining('nobody to alert'), findsOneWidget);
-      await _tap(tester, 'Review Alert');
-      expect(find.text('Review your alert'), findsNothing);
+      expect(find.text('Create your Safe Circle first'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sos-countdown')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      expect(sos.triggers, isEmpty);
+
+      await _tap(tester, 'Create Safe Circle');
+      await tester.pumpAndSettle();
+      expect(find.text('CREATE FORM'), findsOneWidget);
+    });
+
+    testWidgets('only member of the circle: nothing is sent; "Add a family '
+        'member first" opens the invite screen for that circle', (
+      tester,
+    ) async {
+      families = FakeFamilyRemoteDataSource([
+        const FamilyGroup(
+          id: '10',
+          name: 'The Smiths',
+          isOwner: true,
+          membersCount: 1,
+        ),
+      ]);
+      await _open(tester);
+      expect(
+        find.text(
+          'Add a family member first so someone can receive your alert',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nobody was alerted'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(sos.triggers, isEmpty);
+
+      await _tap(tester, 'Invite a Family Member');
+      await tester.pumpAndSettle();
+      expect(find.text('INVITE 10'), findsOneWidget);
+    });
+
+    testWidgets('the circle list cannot be loaded: nothing is sent, and it '
+        'says so', (tester) async {
+      families.fetchFamiliesImpl = () async =>
+          throw const NetworkException('offline');
+      await _open(tester);
+      expect(find.text('Your alert was not sent'), findsOneWidget);
+      expect(find.textContaining('could not load your Safe Circle'), findsOne);
+      await tester.pump(const Duration(seconds: 5));
       expect(sos.triggers, isEmpty);
     });
 
-    // Changed in Phase 2 (docs/SOS_AUDIT_V2.md): the backend's raw message is
-    // no longer shown (fixed app text instead), and the confirmed decision
-    // is that retrying a "not sent" alert sends again at once, without a
-    // second countdown. Still: nothing is resent without a tap.
+    testWidgets('several circles: one request per circle, a circle where the '
+        'user is alone is skipped and named', (tester) async {
+      families = FakeFamilyRemoteDataSource([
+        const FamilyGroup(id: '10', name: 'The Smiths', membersCount: 3),
+        const FamilyGroup(id: '11', name: 'Solo Circle', membersCount: 1),
+        const FamilyGroup(id: '12', name: 'Grandparents'),
+      ]);
+      sos.triggerImpl = (familyId) async =>
+          sosTestAlert(familyId: familyId, sosId: '50$familyId');
+      await _open(tester);
+      expect(find.textContaining('Your 2 Safe Circles'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(
+        sos.triggers.map((t) => t.familyId).toList()..sort(),
+        ['10', '12'],
+      );
+      expect(find.text('SOS alert sent'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sos-circle-result-10')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('sos-circle-result-12')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Not sent to Solo Circle'), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      );
+      expect(container.read(ownActiveSosProvider), hasLength(2));
+    });
+
+    testWidgets('partial failure is shown honestly; Retry sends ONLY the '
+        'failed circle, once', (tester) async {
+      families = FakeFamilyRemoteDataSource([
+        const FamilyGroup(id: '10', name: 'The Smiths'),
+        const FamilyGroup(id: '12', name: 'Grandparents'),
+      ]);
+      var failNext = true;
+      sos.triggerImpl = (familyId) async {
+        if (familyId == '12' && failNext) {
+          failNext = false;
+          throw const NetworkException('raw');
+        }
+        return sosTestAlert(familyId: familyId, sosId: '50$familyId');
+      };
+      await _open(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sent to 1 of 2 Safe Circles'), findsOneWidget);
+      expect(find.text("You're offline. Your alert was not sent"), findsOne);
+      expect(find.text('SOS alert sent'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(sos.triggers, hasLength(2), reason: 'never resent by itself');
+
+      await _tap(tester, 'Retry Grandparents');
+      await tester.pumpAndSettle();
+      expect(sos.triggers.map((t) => t.familyId).toList(), [
+        '10',
+        '12',
+        '12',
+      ]);
+      expect(find.text('SOS alert sent'), findsOneWidget);
+    });
+
     testWidgets('a refused request (422) says it was NOT sent in fixed app '
         'text; nothing is resent by itself; Send Again sends once, at once',
         (tester) async {
@@ -294,6 +462,7 @@ void main() {
       expect(sos.detailCalls, ['501']);
       expect(find.text('SOS Alert'), findsOneWidget);
       expect(find.text('This SOS is active.'), findsOneWidget);
+      expect(find.text("I'm Safe — Resolve"), findsOneWidget);
     });
   });
 

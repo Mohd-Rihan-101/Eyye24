@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -15,18 +14,21 @@ import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
+import '../../../family/presentation/providers/family_state.dart';
 import '../../../location/domain/location_access.dart';
 import '../../../location/presentation/providers/location_providers.dart';
 import '../../data/sos_location_reader.dart';
-import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_backend_contract.dart';
 import '../../domain/sos_mode.dart';
+import '../../domain/sos_targets.dart';
 import '../providers/sos_api_providers.dart';
 import '../providers/sos_live_controllers.dart';
 import '../widgets/sos_layout.dart';
 import 'sos_screen.dart';
 
-const int _countdownSeconds = 3;
+/// Seconds between the Home tap and the send: the only protection against
+/// an accidental press, so the SOS needs no second tap.
+const int sosCountdownSeconds = 3;
 
 /// `/sos`: the real SOS flow in every production build (and in development
 /// with `EYYE24_SOS_API`). The local demo ([SosScreen]) only in development
@@ -65,17 +67,28 @@ class _SosUnavailableScreen extends StatelessWidget {
   }
 }
 
-enum _Step { compose, review, countdown, sending, sent, failed }
+enum _Phase {
+  preparing,
+  loadError,
+  noCircle,
+  alone,
+  countdown,
+  sending,
+  done,
 
-/// Emergency SOS — REAL alert (`POST /families/{id}/sos`).
+  /// Cancelled, or a second screen: nothing sent; the screen is closing.
+  closed,
+}
+
+/// Emergency SOS — ONE TAP (docs/ONE_TAP_SOS_AND_SINGLE_CIRCLE.md).
 ///
-/// The API raises one alert per Safe Circle, so the user picks exactly one
-/// (preselected when they have one). It has no category field. The device
-/// location is looked for during the countdown (never prompting) and sent
-/// if it is ready in time; the alert is never delayed for it. A cancelable
-/// countdown guards against an accidental trigger; nothing is sent before
-/// it ends, and a failed send is repeated only when the user taps Send
-/// Again (after "may have been sent", only after a confirmation).
+/// The Home tap is the only action needed: this screen starts a
+/// [sosCountdownSeconds] countdown at once and then sends a REAL alert
+/// (`POST /families/{id}/sos`) to every target circle ([sosTargetsFor]),
+/// with [sosDefaultMessage]. Cancel (or Back) during the countdown sends
+/// nothing and returns Home. The location is looked for meanwhile (never
+/// prompting) and sent only if it is ready; the alert is never delayed for
+/// it. A failed circle is sent again only when the user taps Retry.
 class SosLiveScreen extends ConsumerStatefulWidget {
   const SosLiveScreen({super.key});
 
@@ -84,16 +97,19 @@ class SosLiveScreen extends ConsumerStatefulWidget {
 }
 
 class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
-  final _messageController = TextEditingController();
-  _Step _step = _Step.compose;
-  String? _familyId;
-  bool _familyError = false;
-  int _remaining = _countdownSeconds;
+  final Object _owner = Object();
+  late final SosSendController _controller;
+  _Phase _phase = _Phase.preparing;
+  bool _deciding = false;
+  bool _sendStarted = false;
+  int _remaining = sosCountdownSeconds;
   Timer? _timer;
+  SosTargets? _targets;
 
-  /// The outcome of the last send, kept here so it survives the send
-  /// controller resetting (e.g. when a 401 ends the session).
-  SosSendResult? _result;
+  /// The last outcome, kept here so it survives the send controller
+  /// resetting (e.g. when a 401 ends the session). Null with [_phase]
+  /// done: the outcome is unknown.
+  SosSendState? _outcome;
 
   /// Re-checks location access when the user returns from system settings.
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
@@ -106,11 +122,26 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   void initState() {
     super.initState();
     _lifecycle; // Start listening.
-    // Warm-up: start looking for the location while the user chooses the
-    // circle and writes the note, so a fix is usually ready at the send.
-    // Never prompts and never delays anything.
+    _controller = ref.read(sosSendProvider.notifier);
+    if (!_controller.claimScreen(_owner)) {
+      // Another SOS screen is already open (e.g. a double tap on Home):
+      // this one sends nothing and removes ITS OWN route (it may lie
+      // under the other one, so a plain pop could close the wrong screen).
+      _phase = _Phase.closed;
+      _sendStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final route = ModalRoute.of(context);
+        if (route != null && route.isActive) {
+          Navigator.of(context).removeRoute(route);
+        }
+      });
+      return;
+    }
+    // Start looking for the location now, so a fix is usually ready when
+    // the countdown ends. Never prompts and never delays anything.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(sosSendProvider.notifier).prepareLocation();
+      if (mounted) _controller.prepareLocation();
     });
   }
 
@@ -118,35 +149,45 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
   void dispose() {
     _timer?.cancel();
     _lifecycle.dispose();
-    _messageController.dispose();
+    _controller.releaseScreen(_owner);
     super.dispose();
   }
 
-  FamilyGroup? _family(List<FamilyGroup> groups) =>
-      groups.where((group) => group.id == _familyId).firstOrNull;
-
-  void _review(List<FamilyGroup> groups) {
-    if (_family(groups) == null) {
-      setState(() => _familyError = true);
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    setState(() => _step = _Step.review);
+  /// Once the circle list is known: decide whether there is anyone to
+  /// alert, then start the countdown.
+  void _decide(FamilyState family) {
+    if (_deciding || _phase != _Phase.preparing) return;
+    _deciding = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _deciding = false;
+      if (!mounted || _phase != _Phase.preparing) return;
+      if (family.listStatus == FamilyListStatus.error && !family.hasGroup) {
+        setState(() => _phase = _Phase.loadError);
+        return;
+      }
+      final targets = sosTargetsFor(family.groups);
+      setState(() {
+        _targets = targets;
+        if (targets.hasNoCircle) {
+          _phase = _Phase.noCircle;
+        } else if (targets.send.isEmpty) {
+          _phase = _Phase.alone;
+        } else {
+          _startCountdown();
+        }
+      });
+    });
   }
 
   void _startCountdown() {
-    // A second tap before the rebuild must not start a second timer that
-    // Cancel would not stop.
-    if (_step != _Step.review) return;
+    _phase = _Phase.countdown;
+    _remaining = sosCountdownSeconds;
     _timer?.cancel();
-    setState(() {
-      _step = _Step.countdown;
-      _remaining = _countdownSeconds;
-    });
-    // Look for the location while the countdown runs. Never prompts.
-    ref.read(sosSendProvider.notifier).prepareLocation();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
+      if (!mounted || _phase != _Phase.countdown) {
+        timer.cancel();
+        return;
+      }
       if (_remaining > 1) {
         setState(() => _remaining--);
         return;
@@ -156,27 +197,42 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
     });
   }
 
-  void _cancelCountdown() {
+  /// Cancel or Back during the countdown: nothing is sent; back to Home.
+  void _cancel() {
+    if (_phase != _Phase.countdown || _sendStarted) return;
     _timer?.cancel();
-    setState(() => _step = _Step.review);
+    setState(() => _phase = _Phase.closed);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         const SnackBar(content: Text('Cancelled. Nothing was sent.')),
       );
+    _leave();
   }
 
-  Future<void> _send() => _deliver(
-    () => ref
-        .read(sosSendProvider.notifier)
-        .send(familyId: _familyId!, message: _messageController.text),
-  );
+  /// Back to where the SOS was opened from; Home if it was the first screen
+  /// (e.g. opened from a link).
+  void _leave() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(RoutePaths.home);
+    }
+  }
 
-  /// Sends again at once. After "may have been sent" the user must confirm
-  /// first, because a repeat can alert the Safe Circle twice.
-  Future<void> _sendAgain() async {
-    if (_step != _Step.failed) return;
-    if (_result?.failure?.mayHaveBeenSent ?? false) {
+  Future<void> _send() async {
+    // One tap = one SOS per circle: the countdown ends only once.
+    if (_sendStarted) return;
+    _sendStarted = true;
+    await _deliver(() => _controller.sendToCircles(_targets!.send));
+  }
+
+  /// Sends again to the circles that failed. After "may have been sent" the
+  /// user must confirm first, because a repeat can alert a circle twice.
+  Future<void> _retry() async {
+    final outcome = _outcome;
+    if (_phase != _Phase.done || outcome == null) return;
+    if (outcome.failed.any((r) => r.result.failure!.mayHaveBeenSent)) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -197,258 +253,283 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
           ],
         ),
       );
-      if (confirmed != true || !mounted || _step != _Step.failed) return;
+      if (confirmed != true || !mounted || _phase != _Phase.done) return;
     }
-    await _deliver(() => ref.read(sosSendProvider.notifier).retry());
+    await _deliver(_controller.retryFailed);
   }
 
-  Future<void> _deliver(Future<SosSendResult?> Function() request) async {
-    setState(() => _step = _Step.sending);
+  Future<void> _deliver(Future<SosSendState?> Function() request) async {
+    setState(() => _phase = _Phase.sending);
     final result = await request();
     if (!mounted) return;
     setState(() {
       // Null: no confirmed outcome (e.g. the session changed mid-request).
       // Never shown as sent; worded cautiously, as it may have gone out.
-      _result =
-          result ??
-          const SosSendResult.failed(
-            SosSendFailure(SosFailureKind.mayHaveBeenSent),
-          );
-      _step = _result!.alert != null ? _Step.sent : _Step.failed;
+      _outcome = result;
+      _phase = _Phase.done;
     });
-  }
-
-  void _handleBack() {
-    switch (_step) {
-      case _Step.review:
-      case _Step.failed:
-        setState(() => _step = _Step.compose);
-      case _Step.countdown:
-        _cancelCountdown();
-      case _Step.sending:
-        break; // The request is in flight; wait for its result.
-      case _Step.compose:
-      case _Step.sent:
-        context.pop();
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final groups = ref.watch(familyProvider).groups;
-    // Keeps the auto-disposed send state alive while a request is in flight.
+    final family = ref.watch(familyProvider);
+    // Keeps the auto-disposed send state alive while this screen is open.
     ref.watch(sosSendProvider);
-    // One Safe Circle: nothing to choose.
-    if (_familyId == null && groups.length == 1) _familyId = groups.single.id;
-    final leavesScreen = _step == _Step.compose || _step == _Step.sent;
+    if (_phase == _Phase.preparing && !family.isListLoading) _decide(family);
+    final blocksBack = _phase == _Phase.countdown || _phase == _Phase.sending;
     return PopScope(
-      canPop: leavesScreen,
+      canPop: !blocksBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _handleBack();
+        if (!didPop && _phase == _Phase.countdown) _cancel();
+        // While sending, Back waits for the result.
       },
       child: AppScaffold(
         title: 'Emergency SOS',
-        body: switch (_step) {
-          _Step.compose => _buildCompose(groups),
-          _Step.review => _buildReview(groups),
-          _Step.countdown => _buildCountdown(),
-          _Step.sending => _buildSending(),
-          _Step.sent => _buildSent(groups),
-          _Step.failed => _buildFailed(),
+        body: switch (_phase) {
+          _Phase.preparing => _buildPreparing(),
+          _Phase.loadError => _buildLoadError(),
+          _Phase.noCircle => _buildNoCircle(),
+          _Phase.alone => _buildAlone(),
+          _Phase.countdown => _buildCountdown(),
+          _Phase.sending => _buildSending(),
+          _Phase.done => _buildDone(),
+          _Phase.closed => const Center(child: Text('Nothing was sent.')),
         },
       ),
     );
   }
 
-  /// A scrolling step body with its actions pinned underneath.
+  /// A body with its actions at the bottom. When the screen is too short
+  /// (small phone, large text) the actions scroll with the content
+  /// instead of squeezing it.
   Widget _withActions({
     required List<Widget> content,
     required List<Widget> actions,
   }) {
-    return Column(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: sosContentPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: content,
-            ),
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: sosContentPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: content,
+                ),
+              ),
+              const Spacer(),
+              SosBottomActions(children: actions),
+            ],
           ),
         ),
-        SosBottomActions(children: actions),
       ],
     );
   }
 
-  Widget _buildCompose(List<FamilyGroup> groups) {
+  Widget _statusIcon(IconData icon, {required bool ok}) => Center(
+    child: ExcludeSemantics(
+      child: AppIconBadge(
+        icon: icon,
+        size: AppIconBadgeSize.xlarge,
+        background: ok ? AppColors.successSoft : AppColors.errorSoft,
+        foreground: ok ? AppColors.success : AppColors.error,
+      ),
+    ),
+  );
+
+  Widget _heading(String text) => Semantics(
+    header: true,
+    liveRegion: true,
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: AppTextStyles.headlineMedium,
+    ),
+  );
+
+  Widget _body(String text) => Text(
+    text,
+    textAlign: TextAlign.center,
+    style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+  );
+
+  static const _emergencyNumberNote = AppNotice(
+    tone: AppCardTone.warning,
+    icon: Icons.warning_amber_rounded,
+    message:
+        'Nobody was alerted. In a real emergency, call your local emergency '
+        'number.',
+  );
+
+  Widget _buildPreparing() {
+    return _withActions(
+      content: const [
+        SizedBox(height: 48),
+        Center(child: CircularProgressIndicator()),
+        SizedBox(height: 16),
+        Text('Getting your Safe Circle…', textAlign: TextAlign.center),
+      ],
+      actions: [
+        AppButton(
+          label: 'Cancel',
+          variant: AppButtonVariant.outlined,
+          onPressed: _leave,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoadError() {
     return _withActions(
       content: [
-        const SosStepHeader(
-          icon: Icons.sos_rounded,
-          title: 'Send an emergency alert',
-          subtitle:
-              'Choose who to alert and add a short note. You review it '
-              'before anything is sent.',
+        const SizedBox(height: 8),
+        _statusIcon(Icons.error_outline_rounded, ok: false),
+        const SizedBox(height: 16),
+        _heading('Your alert was not sent'),
+        const SizedBox(height: 12),
+        _body(
+          'EYYE24 could not load your Safe Circle, so it does not know who '
+          'to alert. Check your connection and try again.',
         ),
         const SizedBox(height: 16),
-        const _LiveNotice(),
-        const SizedBox(height: 24),
-        Semantics(
-          header: true,
-          child: Text('Which Safe Circle?', style: AppTextStyles.titleMedium),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Every other member of the circle you choose is alerted.',
-          style: AppTextStyles.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        if (groups.isEmpty)
-          const AppNotice(
-            tone: AppCardTone.surface,
-            icon: Icons.group_off_outlined,
-            message:
-                'You are not in a Safe Circle yet, so there is nobody to '
-                'alert.',
-          )
-        else
-          RadioGroup<String>(
-            groupValue: _familyId,
-            onChanged: (value) => setState(() {
-              _familyId = value;
-              _familyError = false;
-            }),
-            child: Column(
-              children: [
-                for (final group in groups)
-                  _CircleOption(group: group, selected: group.id == _familyId),
-              ],
-            ),
-          ),
-        if (_familyError)
-          Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.error_outline_rounded,
-                  size: 18,
-                  color: AppColors.error,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Choose a Safe Circle',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _messageController,
-          minLines: 3,
-          maxLines: 5,
-          maxLength: SosRemoteDataSourceImpl.maxMessageLength,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            labelText: 'Message (optional)',
-            hintText: 'Add a short note for your family',
-            alignLabelWithHint: true,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const _LocationNotice(),
+        _emergencyNumberNote,
       ],
       actions: [
         AppButton(
-          label: 'Review Alert',
+          label: 'Try Again',
           variant: AppButtonVariant.emergency,
-          onPressed: groups.isEmpty ? null : () => _review(groups),
+          onPressed: () {
+            setState(() => _phase = _Phase.preparing);
+            ref.read(familyProvider.notifier).loadFamilies();
+          },
+        ),
+        AppButton(
+          label: 'Close',
+          variant: AppButtonVariant.outlined,
+          onPressed: _leave,
         ),
       ],
     );
   }
 
-  Widget _buildSummary(List<FamilyGroup> groups) {
-    final message = _messageController.text.trim();
-    return SosDetailsCard(
-      rows: [
-        SosDetailRow(
-          icon: Icons.groups_outlined,
-          label: 'Safe Circle',
-          value: _family(groups)?.name ?? 'Safe Circle',
-        ),
-        SosDetailRow(
-          icon: Icons.chat_bubble_outline_rounded,
-          label: 'Message',
-          value: message.isEmpty ? 'No message' : message,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildReview(List<FamilyGroup> groups) {
+  Widget _buildNoCircle() {
     return _withActions(
       content: [
-        const SosStepHeader(
-          icon: Icons.fact_check_outlined,
-          title: 'Review your alert',
-          subtitle:
-              'Every other member of this Safe Circle will be alerted. After '
-              'you confirm there is a $_countdownSeconds-second countdown you '
-              'can still cancel.',
+        const SizedBox(height: 8),
+        const Center(
+          child: ExcludeSemantics(
+            child: AppIconBadge(
+              icon: Icons.group_add_outlined,
+              size: AppIconBadgeSize.xlarge,
+              background: AppColors.sosEmergencyBackground,
+              foreground: AppColors.sosEmergency,
+            ),
+          ),
         ),
-        const SizedBox(height: 20),
-        _buildSummary(groups),
+        const SizedBox(height: 16),
+        _heading('Create your Safe Circle first'),
+        const SizedBox(height: 12),
+        _body(
+          'An SOS alerts the members of your Safe Circle. You are not in one '
+          'yet, so there is nobody to alert.',
+        ),
+        const SizedBox(height: 16),
+        _emergencyNumberNote,
       ],
       actions: [
         AppButton(
-          label: 'Send SOS Alert',
-          icon: Icons.sos_rounded,
-          variant: AppButtonVariant.emergency,
-          onPressed: _startCountdown,
+          key: const ValueKey('sos-create-circle'),
+          label: 'Create Safe Circle',
+          onPressed: () => context.pushReplacement(RoutePaths.familyCreate),
         ),
         AppButton(
-          label: 'Edit',
+          label: 'Close',
           variant: AppButtonVariant.outlined,
-          onPressed: () => setState(() => _step = _Step.compose),
+          onPressed: _leave,
         ),
       ],
     );
   }
 
+  Widget _buildAlone() {
+    final circle = _ownedFirst(_targets!.alone);
+    return _withActions(
+      content: [
+        const SizedBox(height: 8),
+        const Center(
+          child: ExcludeSemantics(
+            child: AppIconBadge(
+              icon: Icons.person_add_alt_1_outlined,
+              size: AppIconBadgeSize.xlarge,
+              background: AppColors.sosEmergencyBackground,
+              foreground: AppColors.sosEmergency,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _heading('Add a family member first so someone can receive your alert'),
+        const SizedBox(height: 12),
+        _body(
+          'You are the only member of your Safe Circle, so an alert would '
+          'reach nobody.',
+        ),
+        const SizedBox(height: 16),
+        _emergencyNumberNote,
+      ],
+      actions: [
+        AppButton(
+          key: const ValueKey('sos-invite-member'),
+          label: 'Invite a Family Member',
+          onPressed: () => context.pushReplacement(
+            RoutePaths.familyInvite,
+            extra: circle.id,
+          ),
+        ),
+        AppButton(
+          label: 'Close',
+          variant: AppButtonVariant.outlined,
+          onPressed: _leave,
+        ),
+      ],
+    );
+  }
+
+  static FamilyGroup _ownedFirst(List<FamilyGroup> circles) =>
+      circles.where((c) => c.isOwner == true).firstOrNull ?? circles.first;
+
   Widget _buildCountdown() {
+    final count = _targets?.send.length ?? 1;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(
               liveRegion: true,
               label: 'Sending SOS alert in $_remaining seconds',
-              child: Container(
-                width: 168,
-                height: 168,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppColors.sosGradient,
-                ),
-                child: ExcludeSemantics(
-                  child: Text(
-                    '$_remaining',
-                    textScaler: TextScaler.noScaling,
-                    style: AppTextStyles.hero.copyWith(
-                      fontSize: 72,
-                      color: AppColors.textOnPrimary,
+              child: Center(
+                child: Container(
+                  width: 184,
+                  height: 184,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: AppColors.sosGradient,
+                  ),
+                  child: ExcludeSemantics(
+                    child: Text(
+                      '$_remaining',
+                      key: const ValueKey('sos-countdown'),
+                      textScaler: TextScaler.noScaling,
+                      style: AppTextStyles.hero.copyWith(
+                        fontSize: 80,
+                        color: AppColors.textOnPrimary,
+                      ),
                     ),
                   ),
                 ),
@@ -460,19 +541,28 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
               style: AppTextStyles.titleLarge,
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
-              'Tap Cancel to stop. Nothing is sent before the countdown ends.',
+              count > 1
+                  ? 'Your $count Safe Circles will be alerted. This does not '
+                        'contact emergency services.'
+                  : 'Your Safe Circle will be alerted. This does not contact '
+                        'emergency services.',
               textAlign: TextAlign.center,
               style: AppTextStyles.bodyMedium.copyWith(
                 color: AppColors.textSecondary,
               ),
             ),
-            const SizedBox(height: 28),
-            AppButton(
-              label: 'Cancel',
-              variant: AppButtonVariant.outlined,
-              onPressed: _cancelCountdown,
+            const SizedBox(height: 32),
+            SizedBox(
+              height: 64,
+              child: AppButton(
+                key: const ValueKey('sos-cancel'),
+                label: 'Cancel',
+                icon: Icons.close_rounded,
+                variant: AppButtonVariant.outlined,
+                onPressed: _cancel,
+              ),
             ),
           ],
         ),
@@ -493,31 +583,46 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
     );
   }
 
-  Widget _buildSent(List<FamilyGroup> groups) {
-    final result = _result!;
-    final alert = result.alert!;
+  Widget _buildDone() {
+    final outcome = _outcome;
+    if (outcome == null || outcome.results.isEmpty) {
+      // No confirmed outcome: never shown as sent.
+      return _buildFailed(
+        const SosSendFailure(SosFailureKind.mayHaveBeenSent),
+        canRetry: false,
+      );
+    }
+    final sent = outcome.sent;
+    final failed = outcome.failed;
+    if (sent.isEmpty) {
+      final failure = failed.first.result.failure!;
+      final sessionExpired = failed.any(
+        (r) => r.result.failure!.kind == SosFailureKind.sessionExpired,
+      );
+      return _buildFailed(failure, canRetry: !sessionExpired);
+    }
+    return _buildSent(outcome);
+  }
+
+  Widget _buildSent(SosSendState outcome) {
+    final sent = outcome.sent;
+    final failed = outcome.failed;
+    final total = outcome.results.length;
+    final partial = failed.isNotEmpty;
+    final skipped = _targets?.alone ?? const <FamilyGroup>[];
+    final multi = total > 1;
     return _withActions(
       content: [
         const SizedBox(height: 8),
-        const Center(
-          child: ExcludeSemantics(
-            child: AppIconBadge(
-              icon: Icons.check_rounded,
-              size: AppIconBadgeSize.xlarge,
-              background: AppColors.successSoft,
-              foreground: AppColors.success,
-            ),
-          ),
+        _statusIcon(
+          partial ? Icons.warning_amber_rounded : Icons.check_rounded,
+          ok: !partial,
         ),
         const SizedBox(height: 16),
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(
-            'SOS alert sent',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.headlineMedium,
-          ),
+        _heading(
+          partial
+              ? 'Sent to ${sent.length} of $total Safe Circles'
+              : 'SOS alert sent',
         ),
         const SizedBox(height: 16),
         const AppNotice(
@@ -528,85 +633,66 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
               'Circle. Delivery to their phones is not guaranteed. In a '
               'real emergency, also call your local emergency number.',
         ),
-        const SizedBox(height: 16),
-        _buildSummary(groups),
+        if (multi || partial) ...[
+          const SizedBox(height: 16),
+          _CircleResults(results: outcome.results, onView: _viewAlert),
+        ],
+        if (skipped.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          AppNotice(
+            tone: AppCardTone.surface,
+            icon: Icons.group_off_outlined,
+            message:
+                'Not sent to ${skipped.map((c) => c.name).join(', ')}: '
+                'nobody else is in ${skipped.length == 1 ? 'it' : 'them'} yet.',
+          ),
+        ],
         const SizedBox(height: 12),
-        SosDetailsCard(
-          rows: [
-            SosDetailRow(
-              icon: result.locationIncluded
-                  ? Icons.location_on_outlined
-                  : Icons.location_off_outlined,
-              label: 'Your location',
-              value: result.locationIncluded
-                  ? 'Included in the alert'
-                  : switch (result.locationMissingReason) {
-                      SosLocationMissingReason.permissionOff =>
-                        'Not included. Location permission is off for '
-                            'EYYE24.',
-                      SosLocationMissingReason.serviceOff =>
-                        'Not included. Location is turned off on this phone.',
-                      _ =>
-                        'Not included. Your phone could not find your '
-                            'location in time.',
-                    },
-            ),
-          ],
-        ),
+        _LocationResult(sent: sent),
       ],
       actions: [
-        AppButton(
-          label: 'View Alert',
-          onPressed: () => context.pushReplacement(
-            RoutePaths.sosAlertFor(alert.familyId, alert.sosId),
+        if (partial)
+          AppButton(
+            key: const ValueKey('sos-retry-failed'),
+            label: failed.length == 1
+                ? 'Retry ${failed.single.circleName ?? 'Failed Circle'}'
+                : 'Retry ${failed.length} Failed Circles',
+            icon: Icons.refresh_rounded,
+            variant: AppButtonVariant.emergency,
+            onPressed: _retry,
           ),
-        ),
+        if (!multi)
+          AppButton(
+            label: 'View Alert',
+            onPressed: () => _viewAlert(sent.single),
+          ),
         AppButton(
           label: 'Done',
           variant: AppButtonVariant.outlined,
-          onPressed: () => context.pop(),
+          onPressed: _leave,
         ),
       ],
     );
   }
 
-  Widget _buildFailed() {
-    final failure =
-        _result?.failure ??
-        const SosSendFailure(SosFailureKind.mayHaveBeenSent);
+  void _viewAlert(SosCircleResult result) {
+    final alert = result.result.alert!;
+    context.pushReplacement(
+      RoutePaths.sosAlertFor(alert.familyId, alert.sosId),
+    );
+  }
+
+  Widget _buildFailed(SosSendFailure failure, {required bool canRetry}) {
     final mayHaveBeenSent = failure.mayHaveBeenSent;
-    final sessionExpired = failure.kind == SosFailureKind.sessionExpired;
+    final retryable = canRetry && (_outcome?.failed.isNotEmpty ?? false);
     return _withActions(
       content: [
         const SizedBox(height: 8),
-        const Center(
-          child: ExcludeSemantics(
-            child: AppIconBadge(
-              icon: Icons.error_outline_rounded,
-              size: AppIconBadgeSize.xlarge,
-              background: AppColors.errorSoft,
-              foreground: AppColors.error,
-            ),
-          ),
-        ),
+        _statusIcon(Icons.error_outline_rounded, ok: false),
         const SizedBox(height: 16),
-        Semantics(
-          header: true,
-          liveRegion: true,
-          child: Text(
-            failure.title,
-            textAlign: TextAlign.center,
-            style: AppTextStyles.headlineMedium,
-          ),
-        ),
+        _heading(failure.title),
         const SizedBox(height: 12),
-        Text(
-          failure.message,
-          textAlign: TextAlign.center,
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
+        _body(failure.message),
         const SizedBox(height: 16),
         AppNotice(
           tone: AppCardTone.warning,
@@ -619,34 +705,90 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
         ),
       ],
       actions: [
-        if (!sessionExpired)
+        if (retryable)
           AppButton(
             label: 'Send Again',
             icon: Icons.sos_rounded,
             variant: AppButtonVariant.emergency,
-            onPressed: _sendAgain,
-          ),
-        if (!sessionExpired)
-          AppButton(
-            label: 'Edit Alert',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => setState(() => _step = _Step.compose),
+            onPressed: _retry,
           ),
         AppButton(
           label: 'Close',
           variant: AppButtonVariant.outlined,
-          onPressed: () => context.pop(),
+          onPressed: _leave,
         ),
       ],
     );
   }
 }
 
-/// Whether the alert can carry the user's location, checked without
-/// prompting. Permission is only requested when the user taps the button
-/// here, on the compose step, never during the countdown.
-class _LocationNotice extends ConsumerWidget {
-  const _LocationNotice();
+/// Per-circle outcome when the SOS went to more than one circle, or some
+/// failed: never hides a partial failure.
+class _CircleResults extends StatelessWidget {
+  const _CircleResults({required this.results, required this.onView});
+
+  final List<SosCircleResult> results;
+  final void Function(SosCircleResult) onView;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        children: [
+          for (final r in results)
+            Padding(
+              key: ValueKey('sos-circle-result-${r.familyId}'),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    r.result.isSent
+                        ? Icons.check_circle_rounded
+                        : Icons.error_rounded,
+                    color: r.result.isSent
+                        ? AppColors.success
+                        : AppColors.error,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.circleName ?? 'Safe Circle',
+                          style: AppTextStyles.titleMedium,
+                        ),
+                        Text(
+                          r.result.isSent
+                              ? 'Alert sent'
+                              : r.result.failure!.title,
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (r.result.isSent)
+                    TextButton(
+                      onPressed: () => onView(r),
+                      child: const Text('View'),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Whether the sent alert carried the location, and — when it did not
+/// because location is off — a small way to allow it for next time. Only
+/// after the send; nothing ever prompts before it.
+class _LocationResult extends ConsumerWidget {
+  const _LocationResult({required this.sent});
+
+  final List<SosCircleResult> sent;
 
   Future<void> _fix(WidgetRef ref, LocationAccessStatus status) async {
     final service = ref.read(deviceLocationServiceProvider);
@@ -667,146 +809,67 @@ class _LocationNotice extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final access = ref.watch(sosLocationAccessProvider).value;
-    if (access == null) return const SizedBox.shrink();
-    final status = access.status;
-    if (status == LocationAccessStatus.granted) {
-      return Row(
-        children: [
-          const Icon(
-            Icons.location_on_outlined,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Your location is added if your phone finds it in time. The '
-              'alert is never delayed for it.',
-              style: AppTextStyles.bodySmall,
-            ),
-          ),
-        ],
-      );
+    final withLocation = sent.where((r) => r.result.locationIncluded).length;
+    final reason = sent
+        .map((r) => r.result.locationMissingReason)
+        .nonNulls
+        .firstOrNull;
+    final String value;
+    if (withLocation == sent.length) {
+      value = 'Location included';
+    } else if (withLocation > 0) {
+      value = 'Location included in some of the alerts';
+    } else {
+      value = switch (reason) {
+        SosLocationMissingReason.permissionOff =>
+          'Sent without your location. Location permission is off for '
+              'EYYE24.',
+        SosLocationMissingReason.serviceOff =>
+          'Sent without your location. Location is turned off on this '
+              'phone.',
+        _ =>
+          'Sent without your location. Your phone could not find it in '
+              'time.',
+      };
     }
-    final (message, action) = switch (status) {
-      LocationAccessStatus.denied => (
-        'Location permission is off, so your alert will be sent without '
-            'your location.',
-        'Allow Location',
-      ),
-      LocationAccessStatus.deniedForever => (
-        'Location is blocked for EYYE24, so your alert will be sent without '
-            'your location. You can allow it in Settings.',
-        'Open Settings',
-      ),
-      LocationAccessStatus.serviceDisabled => (
-        'Location is turned off on this phone, so your alert will be sent '
-            'without your location.',
-        'Turn On Location',
-      ),
-      _ => (
-        'Your location may not be available. Your alert will still be '
-            'sent.',
-        null,
-      ),
-    };
+    final access = ref.watch(sosLocationAccessProvider).value?.status;
+    final action = withLocation == sent.length
+        ? null
+        : switch (access) {
+            LocationAccessStatus.denied => 'Allow Location',
+            LocationAccessStatus.deniedForever => 'Open Settings',
+            LocationAccessStatus.serviceDisabled => 'Turn On Location',
+            _ => null,
+          };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppNotice(
-          tone: AppCardTone.surface,
-          icon: Icons.location_off_outlined,
-          message: message,
+        SosDetailsCard(
+          rows: [
+            SosDetailRow(
+              icon: withLocation > 0
+                  ? Icons.location_on_outlined
+                  : Icons.location_off_outlined,
+              label: 'Your location',
+              value: value,
+            ),
+          ],
         ),
         if (action != null) ...[
           const SizedBox(height: 8),
+          Text(
+            'Allow location so your next alert can include it.',
+            style: AppTextStyles.bodySmall,
+          ),
+          const SizedBox(height: 8),
           AppButton(
+            key: const ValueKey('sos-allow-location'),
             label: action,
             variant: AppButtonVariant.outlined,
-            onPressed: () => _fix(ref, status),
+            onPressed: () => _fix(ref, access!),
           ),
         ],
       ],
-    );
-  }
-}
-
-class _LiveNotice extends StatelessWidget {
-  const _LiveNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    return const AppNotice(
-      tone: AppCardTone.warning,
-      icon: Icons.sos_rounded,
-      message:
-          'This sends a REAL alert to every other member of the Safe Circle '
-          'you choose. It does not contact emergency services.',
-    );
-  }
-}
-
-/// One selectable Safe Circle. Circles may share a name, so the row also
-/// shows what the API returned about each one (type, member count, the
-/// user's role) to tell them apart; the selection is always by [group]'s id.
-class _CircleOption extends StatelessWidget {
-  const _CircleOption({required this.group, required this.selected});
-
-  final FamilyGroup group;
-  final bool selected;
-
-  String? get _details {
-    final count = group.membersCount;
-    final role = group.isOwner == true
-        ? 'Owner'
-        : (group.myPermission == 'admin' ? 'Admin' : null);
-    final parts = [
-      ?group.typeLabel,
-      if (count != null) count == 1 ? '1 member' : '$count members',
-      ?role,
-    ];
-    return parts.isEmpty ? null : parts.join(' · ');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final details = _details;
-    final radius = BorderRadius.circular(16);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: AnimatedContainer(
-        duration: AppConstants.defaultAnimationDuration,
-        decoration: BoxDecoration(
-          color: selected
-              ? AppColors.sosEmergencyBackground
-              : AppColors.surface,
-          borderRadius: radius,
-          border: Border.all(
-            color: selected ? AppColors.sosEmergency : AppColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: RadioListTile<String>(
-            value: group.id,
-            selected: selected,
-            activeColor: AppColors.sosEmergency,
-            shape: RoundedRectangleBorder(borderRadius: radius),
-            contentPadding: const EdgeInsets.fromLTRB(8, 4, 16, 4),
-            title: Text(
-              group.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.titleMedium,
-            ),
-            subtitle: details == null
-                ? null
-                : Text(details, style: AppTextStyles.bodySmall),
-          ),
-        ),
-      ),
     );
   }
 }

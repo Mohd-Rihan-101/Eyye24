@@ -320,8 +320,14 @@ void main() {
     }
   });
 
+  // CHANGED 2026-12-20 (one-tap SOS): the card opens the one-tap screen
+  // directly (no compose step). This account has no Safe Circle, so it
+  // says so and sends nothing (the one-tap send itself is covered in
+  // sos_live_flow_test.dart).
   testWidgets('with EYYE24_SOS_API on (demo off) the card opens the real SOS '
-      'flow, which sends nothing until confirmed', (tester) async {
+      'flow; with no Safe Circle it sends nothing and says why', (
+    tester,
+  ) async {
     await tester.pumpWidget(_wrap(null, false, true));
     await tester.pumpAndSettle();
 
@@ -331,7 +337,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Emergency SOS'), findsOneWidget);
-    expect(find.textContaining('This sends a REAL alert'), findsOneWidget);
+    expect(find.text('Create your Safe Circle first'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sos-countdown')), findsNothing);
     expect(find.text('What is the emergency?'), findsNothing);
   });
 

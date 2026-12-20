@@ -16,6 +16,7 @@ import '../../../../core/widgets/brand_decor.dart';
 import '../../domain/family_group.dart';
 import '../providers/family_controller.dart';
 import '../providers/family_state.dart';
+import '../widgets/one_circle_limit.dart';
 
 /// Safe Circle List/Home — the real Safe Circle tab.
 ///
@@ -85,7 +86,9 @@ class SafeCircleScreen extends ConsumerWidget {
         children: [
           Expanded(child: content),
           if (state.listStatus == FamilyListStatus.loaded && state.hasGroup)
-            _CreateBar(onCreate: create),
+            // One Safe Circle per user: only when the user is known not to
+            // own one (see the notice at the end of the list otherwise).
+            if (state.ownsCircle == false) _CreateBar(onCreate: create),
         ],
       ),
     );
@@ -282,6 +285,12 @@ class _FamilyList extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 12),
               child: _FamilyCard(key: ValueKey(group.id), group: group),
             ),
+          // One Safe Circle per user: an owner (or a user whose ownership
+          // is unknown) gets this instead of the pinned Create action.
+          if (state.ownsCircle != false) ...[
+            const SizedBox(height: 12),
+            const OneCircleLimitNotice(),
+          ],
         ],
       ],
     );

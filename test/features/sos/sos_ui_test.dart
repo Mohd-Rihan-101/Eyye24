@@ -46,6 +46,10 @@ Widget _app(String initial) => ProviderScope(
       initialLocation: initial,
       routes: [
         GoRoute(
+          path: RoutePaths.home,
+          builder: (context, state) => const Text('HOME'),
+        ),
+        GoRoute(
           path: RoutePaths.sos,
           builder: (context, state) => const SosRouteScreen(),
         ),
@@ -76,27 +80,12 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-Future<void> _openCompose(WidgetTester tester, {Size? size, double? scale}) =>
-    _pump(
-      tester,
-      RoutePaths.sos,
-      size: size ?? const Size(800, 2000),
-      textScale: scale ?? 1,
-    );
-
 Future<void> _openAlert(WidgetTester tester, {Size? size, double? scale}) =>
     _pump(
       tester,
       RoutePaths.sosAlertFor('10', '501'),
       size: size ?? const Size(800, 2000),
       textScale: scale ?? 1,
-    );
-
-RadioListTile<String> _option(WidgetTester tester, String familyId) =>
-    tester.widget<RadioListTile<String>>(
-      find.byWidgetPredicate(
-        (w) => w is RadioListTile<String> && w.value == familyId,
-      ),
     );
 
 void main() {
@@ -110,111 +99,74 @@ void main() {
 
   tearDown(() => expect(api.requests, isEmpty));
 
-  group('compose: Safe Circle selection', () {
-    testWidgets('tapping a circle selects exactly that one, with radio '
-        'semantics', (tester) async {
-      families = FakeFamilyRemoteDataSource([
-        const FamilyGroup(id: '10', name: 'The Smiths', typeValue: 'home'),
-        const FamilyGroup(id: '11', name: 'Grandparents', typeValue: 'villa'),
-      ]);
-      await _openCompose(tester);
-      expect(_option(tester, '10').selected, isFalse);
-      expect(_option(tester, '11').selected, isFalse);
+  // CHANGED 2026-12-20 (one-tap SOS): the compose step (circle radio list,
+  // message field, Review Alert) no longer exists. These replace its
+  // layout tests with the one-tap screens on a small screen with large
+  // text.
+  group('one-tap screens: layout', () {
+    const small = Size(320, 560);
 
-      await tester.tap(find.text('Grandparents'));
-      await tester.pumpAndSettle();
-
-      expect(_option(tester, '11').selected, isTrue);
-      expect(_option(tester, '10').selected, isFalse);
+    testWidgets('the countdown and its big Cancel fit a small screen with '
+        'large text', (tester) async {
+      await _pump(tester, RoutePaths.sos, size: small, textScale: 2);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('sos-countdown')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('sos-cancel')));
       expect(
-        tester.getSemantics(find.text('Grandparents')),
-        isSemantics(isInMutuallyExclusiveGroup: true, isChecked: true),
+        find.byKey(const ValueKey('sos-cancel')).hitTestable(),
+        findsOneWidget,
       );
-      expect(sos.triggers, isEmpty, reason: 'selecting never sends');
+      await tester.tap(find.byKey(const ValueKey('sos-cancel')));
+      await tester.pumpAndSettle();
+      expect(sos.triggers, isEmpty);
+      expect(find.text('HOME'), findsOneWidget, reason: 'first screen: Home');
     });
 
-    testWidgets('circles that share a name stay separate rows, are told '
-        'apart by their details, and send their own id', (tester) async {
+    testWidgets('the sent screen with several long circle names, a partial '
+        'failure and a skipped circle does not overflow', (tester) async {
       families = FakeFamilyRemoteDataSource([
-        const FamilyGroup(
-          id: '7',
-          name: 'Test Family',
-          typeValue: 'home',
-          membersCount: 1,
-        ),
-        const FamilyGroup(
-          id: '8',
-          name: 'Test Family',
-          typeValue: 'villa',
-          membersCount: 3,
-          isOwner: true,
-        ),
+        const FamilyGroup(id: '10', name: _longName),
+        const FamilyGroup(id: '11', name: '$_longName 2'),
+        const FamilyGroup(id: '12', name: '$_longName 3', membersCount: 1),
       ]);
-      await _openCompose(tester);
-
-      expect(find.text('Test Family'), findsNWidgets(2));
-      expect(find.text('Home · 1 member'), findsOneWidget);
-      expect(find.text('Villa · 3 members · Owner'), findsOneWidget);
-
-      await tester.tap(find.text('Villa · 3 members · Owner'));
-      await tester.pumpAndSettle();
-      expect(_option(tester, '8').selected, isTrue);
-      expect(_option(tester, '7').selected, isFalse);
-
-      await tester.tap(find.text('Review Alert'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Send SOS Alert'));
+      sos.triggerImpl = (familyId) async => familyId == '11'
+          ? throw const NetworkException('offline')
+          : sosTestAlert(familyId: familyId);
+      await _pump(tester, RoutePaths.sos, size: small, textScale: 2);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(sos.triggers, [(familyId: '8', message: null)]);
-    });
-
-    testWidgets('a long circle name and the details do not overflow on a '
-        'small screen with large text', (tester) async {
-      families = FakeFamilyRemoteDataSource([
-        const FamilyGroup(
-          id: '10',
-          name: _longName,
-          typeValue: 'home',
-          membersCount: 12,
-        ),
-        const FamilyGroup(id: '11', name: 'Grandparents'),
-      ]);
-      await _openCompose(tester, size: const Size(320, 640), scale: 1.6);
       expect(tester.takeException(), isNull);
-      expect(find.text(_longName), findsOneWidget);
-      expect(find.text('Review Alert').hitTestable(), findsOneWidget);
-    });
-  });
-
-  group('compose: message and keyboard', () {
-    testWidgets('with the keyboard open on a small screen, Review Alert '
-        'stays reachable and nothing overflows', (tester) async {
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      addTearDown(tester.view.resetViewInsets);
-      await _openCompose(tester, size: const Size(360, 720));
-      await tester.enterText(find.byType(TextField), _longMessage);
+      expect(find.text('Sent to 1 of 2 Safe Circles'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('sos-retry-failed')),
+      );
       await tester.pumpAndSettle();
-
       expect(tester.takeException(), isNull);
-      expect(find.text('Review Alert').hitTestable(), findsOneWidget);
-      expect(find.text('${_longMessage.length}/500'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sos-retry-failed')).hitTestable(),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('a long message wraps in the review summary', (tester) async {
-      await _openCompose(tester, size: const Size(360, 720), scale: 1.3);
-      await tester.enterText(find.byType(TextField), _longMessage);
-      await tester.tap(find.text('Review Alert'));
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-      expect(find.text('Review your alert'), findsOneWidget);
-      expect(find.text(_longMessage), findsOneWidget);
-      expect(find.text('Send SOS Alert').hitTestable(), findsOneWidget);
-      expect(sos.triggers, isEmpty);
-    });
+    for (final (label, circles, heading) in [
+      ('no circle', const <FamilyGroup>[], 'Create your Safe Circle first'),
+      (
+        'alone in the circle',
+        const [FamilyGroup(id: '10', name: _longName, membersCount: 1)],
+        'Add a family member first so someone can receive your alert',
+      ),
+    ]) {
+      testWidgets('$label: the screen fits a small screen with large text', (
+        tester,
+      ) async {
+        families = FakeFamilyRemoteDataSource(circles);
+        await _pump(tester, RoutePaths.sos, size: small, textScale: 2);
+        expect(tester.takeException(), isNull);
+        expect(find.text(heading), findsOneWidget);
+        expect(sos.triggers, isEmpty);
+      });
+    }
   });
-
   group('alert screen states', () {
     testWidgets('active, raised by another member: Acknowledge with an '
         'explanation; ordinary member cannot resolve', (tester) async {

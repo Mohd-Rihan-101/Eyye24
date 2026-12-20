@@ -4,59 +4,9 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_card.dart';
-import '../../../../core/widgets/app_icon_badge.dart';
 
 /// Shared layout pieces for the real SOS screens (`SosLiveScreen`,
 /// `SosAlertScreen`). Presentation only: no state, no API.
-
-/// Icon + title + one-line explanation at the top of an SOS step.
-class SosStepHeader extends StatelessWidget {
-  const SosStepHeader({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ExcludeSemantics(
-          child: AppIconBadge(
-            icon: icon,
-            background: AppColors.sosEmergencyBackground,
-            foreground: AppColors.sosEmergency,
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(title, style: AppTextStyles.headlineMedium),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 /// One labelled value in a [SosDetailsCard]. Long values wrap.
 class SosDetailRow {
