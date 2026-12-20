@@ -668,6 +668,28 @@ void main() {
       expect(call.top, whatsApp.top);
       expect(call.height, whatsApp.height);
       expect(whatsApp.left, greaterThan(call.right));
+      // CHANGED 2026-12-20 (Lost Phone height): the wide tile is at least
+      // its minimum height and as tall as the Call/WhatsApp tiles.
+      expect(lost.height, greaterThanOrEqualTo(QuickActionTile.wideMinHeight));
+      expect(lost.height, closeTo(call.height, 1));
+      // Icon, title and chevron are centered vertically in the tile.
+      Finder inLost(Finder f) => find.descendant(
+        of: find.byKey(const ValueKey('quick-action-lost-phone')),
+        matching: f,
+      );
+      for (final part in [
+        inLost(find.byIcon(Icons.phone_locked)),
+        inLost(find.text('Lost Phone')),
+        inLost(find.byIcon(Icons.chevron_right_rounded)),
+      ]) {
+        final rect = tester.getRect(part);
+        expect(rect.top, greaterThan(lost.top));
+        expect(rect.bottom, lessThan(lost.bottom));
+      }
+      expect(
+        tester.getCenter(inLost(find.byIcon(Icons.phone_locked))).dy,
+        closeTo(lost.center.dy, 1),
+      );
     });
 
     for (final (size, scale) in const [
@@ -691,6 +713,22 @@ void main() {
         try {
           await tester.pumpWidget(_wrap());
           await tester.pumpAndSettle();
+
+          // The wide Lost Phone tile keeps its minimum height and grows
+          // to fit large text: its title and subtitle stay inside it.
+          final lostTile = find.byKey(const ValueKey('quick-action-lost-phone'));
+          await tester.ensureVisible(lostTile);
+          await tester.pumpAndSettle();
+          final lost = tester.getRect(lostTile);
+          expect(
+            lost.height,
+            greaterThanOrEqualTo(QuickActionTile.wideMinHeight),
+          );
+          for (final text in ['Lost Phone', 'Track your phone']) {
+            final rect = tester.getRect(find.text(text));
+            expect(rect.top, greaterThanOrEqualTo(lost.top));
+            expect(rect.bottom, lessThanOrEqualTo(lost.bottom));
+          }
 
           for (final (tile, screenText) in const [
             ('Lost Phone', 'Choose a device'),

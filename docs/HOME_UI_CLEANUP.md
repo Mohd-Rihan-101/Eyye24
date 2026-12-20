@@ -27,6 +27,9 @@ Branch: `feature/home-ui-cleanup`. Only the Home screen's UI changed.
 ```
 
 - Lost Phone keeps its "prominent" style (larger icon and title), laid out as a row so the full-width tile has no empty space.
+  - **Height:** at least 112 px (`QuickActionTile.wideMinHeight`), the height of a Call or WhatsApp tile: 16 px padding top and bottom and at least 80 px of content.
+  - **Icon:** the larger 56 px icon circle, vertically centered.
+  - **Large text:** this is a minimum height, not a fixed one, so the tile grows instead of clipping.
 - Call and WhatsApp keep their earlier style.
 - All text is limited to one line with an ellipsis, so large text doesn't overflow.
 - Spacing is unchanged: 12 between tiles, and 32 between sections. The Security & Subscription card and its 16 spacer are gone, so the Safety Reminder card is followed directly by the usual 32 before Stay Prepared.
