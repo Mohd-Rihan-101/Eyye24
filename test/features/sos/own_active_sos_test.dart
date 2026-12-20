@@ -195,7 +195,10 @@ void main() {
       final sub = container.listen(sosSendProvider, (_, _) {});
       addTearDown(sub.close);
 
-      await container.read(sosSendProvider.notifier).send(familyId: '10');
+      // CHANGED 2026-12-20 (one-tap SOS): send() became sendToCircles().
+      await container.read(sosSendProvider.notifier).sendToCircles([
+        const FamilyGroup(id: '10', name: 'The Smiths'),
+      ]);
       await pumpEventQueue();
 
       final own = _own(container);
@@ -219,7 +222,10 @@ void main() {
       final sub = container.listen(sosSendProvider, (_, _) {});
       addTearDown(sub.close);
 
-      await container.read(sosSendProvider.notifier).send(familyId: '10');
+      // CHANGED 2026-12-20 (one-tap SOS): send() became sendToCircles().
+      await container.read(sosSendProvider.notifier).sendToCircles([
+        const FamilyGroup(id: '10', name: 'The Smiths'),
+      ]);
       await pumpEventQueue();
 
       expect(_own(container), isEmpty);

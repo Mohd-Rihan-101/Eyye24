@@ -8,6 +8,7 @@ import '../../../auth/presentation/widgets/auth_layout.dart';
 import '../../domain/family_group.dart';
 import '../providers/family_controller.dart';
 import '../providers/family_setup_draft.dart';
+import '../widgets/one_circle_limit.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Onboarding Create Family form: Family Group Name + Group Type.
@@ -60,6 +61,15 @@ class FamilySetupCreateScreen extends ConsumerWidget {
     final family = ref.watch(familyProvider);
     final familyController = ref.read(familyProvider.notifier);
     final isCreating = family.isCreatingGroup;
+    // One Safe Circle per user: the form only once it is known that the
+    // user does not own one (also guards a deep link to this route).
+    if (!oneCircleFormAllowed(context, family)) {
+      return const AuthLayout(
+        compact: true,
+        showBack: true,
+        children: [OneCircleCreateGate(child: SizedBox.shrink())],
+      );
+    }
     return AuthLayout(
       compact: true,
       showBack: true,

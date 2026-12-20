@@ -38,8 +38,9 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Family map (Google Maps, markers, freshness, 20 s poll) | API integrated, Android only |
 | Location onboarding screens (permission/mode/consent) | UI-only mocks, **not linked** to real tracking. Home safety card uses the mock |
 | Location history/trail | Not implemented, no API |
-| SOS trigger/details/ack/resolve | **Always real in production builds** (`resolveSosMode`; demo unreachable). Development: `EYYE24_SOS_API`, else the labelled demo. Sends the device location when ready (never waits). Fixed-text result states, 401 → Login. Branch `feature/sos-real`, **not yet run live**. SOS location APIs 5–7 missing. See `SOS_AUDIT_V2.md` |
+| SOS trigger/details/ack/resolve | **Always real in production builds** (`resolveSosMode`; demo unreachable). Development: `EYYE24_SOS_API`, else the labelled demo. **One tap** since 2026-12-20: Home → 3 s countdown (Cancel) → sent to every circle the user belongs to, fixed message; no circle chooser, message or review (`ONE_TAP_SOS_AND_SINGLE_CIRCLE.md`). Sends the device location when ready (never waits). Fixed-text result states, 401 → Login. Branch `feature/sos-real`, **not yet run live**. SOS location APIs 5–7 missing. See `SOS_AUDIT_V2.md` |
 | FCM push (Android) + device register | Integrated. iOS push not set up |
+| Safe Circle create | **One Safe Circle per user** (2026-12-20): every create entry point needs `is_owner` to say the user owns none; unknown is never guessed. App-side only until the backend enforces it (`ONE_TAP_SOS_AND_SINGLE_CIRCLE.md`) |
 | Notification inbox / prefs | Inbox **always on in production** (2026-12-17, branch `fix/sos-delivery`): SOS records first with server status, 45 s refresh while open, SOS-red Home bell. Prefs behind a flag. See `SOS_DELIVERY_INVESTIGATION.md` §7 |
 | Lost Phone | Device list behind flag. Ring/Track missing |
 | Special Ring | Sample data only |

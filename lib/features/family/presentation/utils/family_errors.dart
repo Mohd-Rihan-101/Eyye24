@@ -62,3 +62,11 @@ String describeFamilyError(
   }
   return describeAuthError(error, fallback: fallback);
 }
+
+/// One Safe Circle per user (docs/ONE_TAP_SOS_AND_SINGLE_CIRCLE.md).
+const String oneCircleLimitMessage =
+    'You already have a Safe Circle. You can add members to it.';
+
+/// The backend refused a create without a message of its own.
+const String createRefusedMessage =
+    "You can't create a Safe Circle right now.";

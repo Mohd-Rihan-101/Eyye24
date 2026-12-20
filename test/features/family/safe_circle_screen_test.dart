@@ -69,8 +69,15 @@ void main() {
   testWidgets('with a long list, the create action stays on screen without '
       'scrolling and opens nothing by itself', (tester) async {
     final remote = FakeFamilyRemoteDataSource([
+      // CHANGED 2026-12-20 (one circle per user): Create is offered only
+      // when `is_owner` says the user owns none, so the data says so.
       for (var id = 1; id <= 9; id++)
-        FamilyGroup(id: '$id', name: 'Test Family', typeValue: 'home'),
+        FamilyGroup(
+          id: '$id',
+          name: 'Test Family',
+          typeValue: 'home',
+          isOwner: false,
+        ),
     ]);
     await tester.pumpWidget(_wrap(remote));
     await tester.pumpAndSettle();
@@ -102,8 +109,15 @@ void main() {
           name: longName,
           typeValue: 'a-very-long-unknown-family-type-value',
           membersCount: 123456,
+          // CHANGED 2026-12-20 (one circle per user): not an owner, so
+          // Create is offered.
+          isOwner: false,
         ),
-        FamilyGroup(id: '2', name: 'Supercalifragilisticexpialidocious'),
+        FamilyGroup(
+          id: '2',
+          name: 'Supercalifragilisticexpialidocious',
+          isOwner: false,
+        ),
       ]);
       await tester.pumpWidget(_wrap(remote));
       await tester.pumpAndSettle();
@@ -208,9 +222,16 @@ void main() {
         ownerId: '11',
         isOwner: false,
       ),
-      const FamilyGroup(id: '10', name: 'Rihan Family Updated'),
+      // CHANGED 2026-12-20 (one circle per user): explicit `is_owner`, so
+      // the Create action (not the one-circle notice) ends the list.
+      const FamilyGroup(id: '10', name: 'Rihan Family Updated', isOwner: false),
       for (final id in const ['9', '8', '7', '4', '3', '2', '1'])
-        FamilyGroup(id: id, name: 'Test Family', typeValue: 'home'),
+        FamilyGroup(
+          id: id,
+          name: 'Test Family',
+          typeValue: 'home',
+          isOwner: false,
+        ),
     ]);
     await tester.pumpWidget(_wrap(remote));
     await tester.pumpAndSettle();
