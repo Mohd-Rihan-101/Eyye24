@@ -12,6 +12,7 @@ import 'package:eyye24_app/features/family/presentation/screens/safe_circle_scre
 import 'package:eyye24_app/features/family_contact/domain/family_contact.dart';
 import 'package:eyye24_app/features/family_contact/presentation/screens/family_contacts_screen.dart';
 import 'package:eyye24_app/features/home/presentation/screens/home_screen.dart';
+import 'package:eyye24_app/features/home/presentation/widgets/quick_action_tile.dart';
 import 'package:eyye24_app/features/home/presentation/widgets/safety_status_section.dart';
 import 'package:eyye24_app/features/lost_phone/presentation/screens/lost_phone_screen.dart';
 import 'package:eyye24_app/features/notifications/domain/notification_payload.dart';
@@ -21,7 +22,6 @@ import 'package:eyye24_app/features/notifications/presentation/screens/notificat
 import 'package:eyye24_app/features/notifications/presentation/widgets/notification_list_item.dart';
 import 'package:eyye24_app/features/safety_reminder/presentation/screens/safety_reminder_screen.dart';
 import 'package:eyye24_app/features/screen_time/presentation/screens/screen_time_screen.dart';
-import 'package:eyye24_app/features/special_ring/presentation/screens/special_ring_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/own_active_sos_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
@@ -29,6 +29,7 @@ import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dar
 import 'package:eyye24_app/core/storage/local_store.dart';
 
 import '../../support/demo_test_doubles.dart';
+import '../../support/subscription_test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
 
@@ -48,6 +49,9 @@ Widget _wrap([
   // A production build: SOS is resolved by the real rule (sosModeProvider),
   // not overridden, with EYYE24_SOS_API left out.
   bool production = false,
+  // A Safe Circle admin (the role that used to see the Security &
+  // Subscription card on Home).
+  bool planAdmin = false,
 ]) => ProviderScope(
   overrides: [
     ...familyTestOverrides(remote ?? FakeFamilyRemoteDataSource()),
@@ -59,6 +63,7 @@ Widget _wrap([
       sosApiEnabledProvider.overrideWithValue(sosApi),
     // In-memory local store (Screen Time awaits its saved consent).
     localStoreProvider.overrideWithValue(FakeLocalStore()),
+    if (planAdmin) planAdminOverride,
   ],
   child: MaterialApp.router(
     theme: AppTheme.light,
@@ -101,10 +106,6 @@ Widget _wrap([
         ),
         // Quick Action / Safety Reminder destinations use the real screens
         // (they are local-state only) so Home → screen → back is exercised.
-        GoRoute(
-          path: RoutePaths.specialRing,
-          builder: (context, state) => const SpecialRingScreen(),
-        ),
         GoRoute(
           path: RoutePaths.lostPhone,
           builder: (context, state) => const LostPhoneScreen(),
@@ -165,7 +166,6 @@ void main() {
     expect(find.text('Create Safe Circle'), findsOneWidget);
     expect(find.text('Join a Circle'), findsOneWidget);
     expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('Special Ring'), findsOneWidget);
     expect(find.text('Lost Phone'), findsOneWidget);
     expect(find.text('Call'), findsOneWidget);
     expect(find.text('WhatsApp'), findsOneWidget);
@@ -343,7 +343,6 @@ void main() {
   });
 
   for (final (tile, screenText) in const [
-    ('Special Ring', 'Ring Device'),
     ('Lost Phone', 'Choose a device'),
     ('Call', 'Call Family'),
     ('WhatsApp', 'Message Family'),
@@ -612,5 +611,148 @@ void main() {
     await tester.pumpWidget(_wrap());
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  // ADDED 2026-12-20 (Home UI cleanup): Special Ring and the Security &
+  // Subscription card are no longer on Home; Quick Actions has three tiles.
+  group('Home UI cleanup', () {
+    Future<void> scrollToBottom(WidgetTester tester) async {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -6000));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('no "Special Ring" tile and no "Security & Subscription" '
+        'card, even for a Safe Circle admin', (tester) async {
+      for (final admin in [false, true]) {
+        await tester.pumpWidget(_wrap(null, true, false, false, admin));
+        await tester.pumpAndSettle();
+        await scrollToBottom(tester);
+
+        expect(find.text('Stay Prepared'), findsOneWidget);
+        expect(find.text('Special Ring'), findsNothing);
+        expect(find.text('Find a device'), findsNothing);
+        expect(find.text('Security & Subscription'), findsNothing);
+        expect(find.textContaining('guardian numbers'), findsNothing);
+        expect(find.textContaining('choose your plan'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('Quick Actions: Lost Phone full width on top, Call and '
+        'WhatsApp side by side below', (tester) async {
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('WhatsApp'));
+      await tester.pumpAndSettle();
+
+      final lost = tester.getRect(
+        find.byKey(const ValueKey('quick-action-lost-phone')),
+      );
+      final call = tester.getRect(
+        find.ancestor(
+          of: find.text('Call'),
+          matching: find.byType(QuickActionTile),
+        ),
+      );
+      final whatsApp = tester.getRect(
+        find.ancestor(
+          of: find.text('WhatsApp'),
+          matching: find.byType(QuickActionTile),
+        ),
+      );
+      expect(find.byType(QuickActionTile), findsNWidgets(3));
+      // Lost Phone spans both tiles below it, with no gap.
+      expect(lost.left, call.left);
+      expect(lost.right, whatsApp.right);
+      expect(call.top, greaterThan(lost.bottom));
+      expect(call.top, whatsApp.top);
+      expect(call.height, whatsApp.height);
+      expect(whatsApp.left, greaterThan(call.right));
+      // CHANGED 2026-12-20 (Lost Phone height): the wide tile is at least
+      // its minimum height and as tall as the Call/WhatsApp tiles.
+      expect(lost.height, greaterThanOrEqualTo(QuickActionTile.wideMinHeight));
+      expect(lost.height, closeTo(call.height, 1));
+      // Icon, title and chevron are centered vertically in the tile.
+      Finder inLost(Finder f) => find.descendant(
+        of: find.byKey(const ValueKey('quick-action-lost-phone')),
+        matching: f,
+      );
+      for (final part in [
+        inLost(find.byIcon(Icons.phone_locked)),
+        inLost(find.text('Lost Phone')),
+        inLost(find.byIcon(Icons.chevron_right_rounded)),
+      ]) {
+        final rect = tester.getRect(part);
+        expect(rect.top, greaterThan(lost.top));
+        expect(rect.bottom, lessThan(lost.bottom));
+      }
+      expect(
+        tester.getCenter(inLost(find.byIcon(Icons.phone_locked))).dy,
+        closeTo(lost.center.dy, 1),
+      );
+    });
+
+    for (final (size, scale) in const [
+      (Size(320, 560), 2.0),
+      (Size(360, 640), 1.5),
+    ]) {
+      testWidgets('no overflow at ${size.width.toInt()}x'
+          '${size.height.toInt()} with text x$scale; every quick action '
+          'still opens', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        // Collect every layout error. The hero banner's text row already
+        // overflowed at 320 px with x2 text before this cleanup (outside
+        // its scope, see docs/HOME_UI_CLEANUP.md); any OTHER error fails.
+        final errors = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = errors.add;
+        try {
+          await tester.pumpWidget(_wrap());
+          await tester.pumpAndSettle();
+
+          // The wide Lost Phone tile keeps its minimum height and grows
+          // to fit large text: its title and subtitle stay inside it.
+          final lostTile = find.byKey(const ValueKey('quick-action-lost-phone'));
+          await tester.ensureVisible(lostTile);
+          await tester.pumpAndSettle();
+          final lost = tester.getRect(lostTile);
+          expect(
+            lost.height,
+            greaterThanOrEqualTo(QuickActionTile.wideMinHeight),
+          );
+          for (final text in ['Lost Phone', 'Track your phone']) {
+            final rect = tester.getRect(find.text(text));
+            expect(rect.top, greaterThanOrEqualTo(lost.top));
+            expect(rect.bottom, lessThanOrEqualTo(lost.bottom));
+          }
+
+          for (final (tile, screenText) in const [
+            ('Lost Phone', 'Choose a device'),
+            ('Call', 'Call Family'),
+            ('WhatsApp', 'Message Family'),
+          ]) {
+            await tester.ensureVisible(find.text(tile));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text(tile));
+            await tester.pumpAndSettle();
+            expect(find.text(screenText), findsWidgets);
+            await tester.tap(find.byType(BackButton));
+            await tester.pumpAndSettle();
+          }
+          await scrollToBottom(tester);
+        } finally {
+          FlutterError.onError = previous;
+        }
+        final unexpected = errors
+            .map((d) => d.toString())
+            .where((s) => !s.contains('home_hero_banner.dart'))
+            .toList();
+        expect(unexpected, isEmpty);
+      });
+    }
   });
 }

@@ -21,8 +21,6 @@ import '../../../screen_time/presentation/widgets/screen_time_entry_card.dart';
 import '../../../sos/presentation/providers/own_active_sos_controller.dart';
 import '../../../sos/presentation/providers/sos_api_providers.dart';
 import '../../../sos/presentation/widgets/own_sos_resume_checker.dart';
-import '../../../subscription/presentation/providers/plan_access_provider.dart';
-import '../../../subscription/presentation/widgets/security_subscription_entry_card.dart';
 import '../widgets/home_header.dart';
 import '../widgets/home_hero_banner.dart';
 import '../widgets/home_sos_card.dart';
@@ -45,7 +43,7 @@ import '../widgets/safety_status_section.dart';
 ///
 /// SOS has no backend yet: in demo mode the card opens the local SOS demo
 /// flow (which sends nothing), otherwise it is an honest placeholder. The Quick
-/// Actions (Special Ring, Lost Phone, Call, WhatsApp) and Safety Reminder
+/// Actions (Lost Phone, Call, WhatsApp) and Safety Reminder
 /// open their own screens, which are UI/local-state only — nothing here
 /// performs a real emergency/alert/tracking operation. Safe Circle uses the
 /// backend-loaded [familyProvider] state (no invented members); the Safety
@@ -151,39 +149,21 @@ class HomeScreen extends ConsumerWidget {
 
               Text('Quick Actions', style: AppTextStyles.titleLarge),
               const SizedBox(height: 12),
-              // IntrinsicHeight (not a bare stretch) because a stretched Row
-              // inside a scroll view would get unbounded height.
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: QuickActionTile(
-                        icon: Icons.campaign_rounded,
-                        label: 'Special Ring',
-                        subtitle: 'Find a device',
-                        iconBackground: AppColors.primaryLight,
-                        iconColor: AppColors.primary,
-                        prominent: true,
-                        onTap: () => context.push(RoutePaths.specialRing),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: QuickActionTile(
-                        icon: Icons.phone_locked,
-                        label: 'Lost Phone',
-                        subtitle: 'Track your phone',
-                        iconBackground: AppColors.navySoft,
-                        iconColor: AppColors.navy,
-                        prominent: true,
-                        onTap: () => context.push(RoutePaths.lostPhone),
-                      ),
-                    ),
-                  ],
-                ),
+              // Lost Phone full width on top (a wide, row-style tile), Call
+              // and WhatsApp side by side below.
+              QuickActionTile(
+                key: const ValueKey('quick-action-lost-phone'),
+                icon: Icons.phone_locked,
+                label: 'Lost Phone',
+                subtitle: 'Track your phone',
+                iconBackground: AppColors.navySoft,
+                iconColor: AppColors.navy,
+                prominent: true,
+                onTap: () => context.push(RoutePaths.lostPhone),
               ),
               const SizedBox(height: 12),
+              // IntrinsicHeight (not a bare stretch) because a stretched Row
+              // inside a scroll view would get unbounded height.
               IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,15 +204,6 @@ class HomeScreen extends ConsumerWidget {
                 reminder: reminder,
                 onSetReminder: () => context.push(RoutePaths.safetyReminder),
               ),
-              // Leads to the plans: Safe Circle admins only (hidden while
-              // the role is unknown).
-              if (ref.watch(planAccessProvider) == PlanAccess.admin) ...[
-                const SizedBox(height: 16),
-                SecuritySubscriptionEntryCard(
-                  onTap: () =>
-                      context.push(RoutePaths.securityUninstallProtection),
-                ),
-              ],
               const SizedBox(height: 32),
 
               const _StayPreparedSection(),
