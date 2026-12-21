@@ -88,8 +88,11 @@ class SafetyReminderRemoteDataSourceImpl
     );
     final reminder = _reminder(_data(response.data));
     // The server applies exactly what was sent; anything else is not a
-    // confirmation of this save.
-    if (reminder.enabled != enabled || reminder.interval != interval) {
+    // confirmation of this save. A save always leaves a saved reminder, so
+    // `configured` is true here (or absent on an older backend).
+    if (reminder.enabled != enabled ||
+        reminder.interval != interval ||
+        reminder.configured == false) {
       throw _unexpected();
     }
     return reminder;

@@ -131,6 +131,88 @@ void main() {
       },
     );
 
+    group('"configured"', () {
+      Future<SafetyReminder> fetch(Map<String, Object?> data) =>
+          _setUp((_) => _json(200, envelope(data))).source.fetch();
+
+      test('false: never set up', () async {
+        final reminder = await fetch(
+          reminderJson(
+            configured: false,
+            enabled: false,
+            status: 'off',
+            nextDueAt: null,
+            lastCheckInAt: null,
+          ),
+        );
+        expect(reminder.configured, isFalse);
+        expect(reminder.isConfigured, isFalse);
+      });
+
+      test('false wins over history the server still reports', () async {
+        final reminder = await fetch(
+          reminderJson(configured: false, enabled: false, status: 'off'),
+        );
+        expect(reminder.lastCheckInAt, isNotNull);
+        expect(reminder.isConfigured, isFalse);
+      });
+
+      test('true + disabled without history: configured and off, with the '
+          'saved interval', () async {
+        final reminder = await fetch(
+          reminderJson(
+            configured: true,
+            enabled: false,
+            intervalHours: 6,
+            status: 'off',
+            nextDueAt: null,
+            lastCheckInAt: null,
+          ),
+        );
+        expect(reminder.configured, isTrue);
+        expect(reminder.isConfigured, isTrue);
+        expect(reminder.enabled, isFalse);
+        expect(reminder.status, SafetyReminderStatus.off);
+        expect(reminder.interval, ReminderInterval.sixHours);
+      });
+
+      test('true + enabled', () async {
+        final reminder = await fetch(reminderJson(configured: true));
+        expect(reminder.isConfigured, isTrue);
+        expect(reminder.enabled, isTrue);
+        expect(reminder.status, SafetyReminderStatus.ok);
+      });
+
+      test('missing (older backend): guessed from the other fields', () async {
+        final on = await fetch(reminderJson());
+        expect(on.configured, isNull);
+        expect(on.isConfigured, isTrue);
+
+        final offNoHistory = await fetch(
+          reminderJson(
+            enabled: false,
+            status: 'off',
+            nextDueAt: null,
+            lastCheckInAt: null,
+          ),
+        );
+        expect(offNoHistory.configured, isNull);
+        expect(offNoHistory.isConfigured, isFalse);
+
+        final offWithHistory = await fetch(
+          reminderJson(enabled: false, status: 'off', nextDueAt: null),
+        );
+        expect(offWithHistory.isConfigured, isTrue);
+      });
+
+      test('not a bool is a ServerException', () async {
+        final s = _setUp(
+          (_) => _json(200, envelope({...reminderJson(), 'configured': 1})),
+        );
+        expect(await _errorOf(s.source.fetch), isA<ServerException>());
+      });
+    });
+
     final malformed = <String, Map<String, Object?>>{
       'unknown interval': reminderJson(intervalHours: 8),
       'unknown status': reminderJson(status: 'late'),
@@ -207,6 +289,44 @@ void main() {
       );
     });
 
+    test('turning off answers configured true (not "never set up")', () async {
+      final s = _setUp(
+        (_) => _json(
+          200,
+          envelope(
+            reminderJson(
+              configured: true,
+              enabled: false,
+              status: 'off',
+              nextDueAt: null,
+              lastCheckInAt: null,
+            ),
+          ),
+        ),
+      );
+      final reminder = await s.source.update(
+        enabled: false,
+        interval: ReminderInterval.twelveHours,
+      );
+      expect(reminder.enabled, isFalse);
+      expect(reminder.isConfigured, isTrue);
+    });
+
+    test('configured false is not a confirmation of a save', () async {
+      final s = _setUp(
+        (_) => _json(200, envelope(reminderJson(configured: false))),
+      );
+      expect(
+        await _errorOf(
+          () => s.source.update(
+            enabled: true,
+            interval: ReminderInterval.twelveHours,
+          ),
+        ),
+        isA<ServerException>(),
+      );
+    });
+
     test('422 keeps the field errors', () async {
       final s = _setUp(
         (_) => _json(422, {
@@ -242,6 +362,17 @@ void main() {
       expect(result.checkInId, '901');
       expect(result.checkedInAt, DateTime.utc(2026, 12, 21, 10).toLocal());
       expect(result.reminder.enabled, isTrue);
+    });
+
+    test('reads "configured" from the check-in response', () async {
+      final s = _setUp(
+        (_) => _json(
+          201,
+          checkInEnvelope(reminder: reminderJson(configured: true)),
+        ),
+      );
+      final result = await s.source.checkIn(checkInUuid: testUuid);
+      expect(result.reminder.configured, isTrue);
     });
 
     test('200 replay: replayed is true', () async {

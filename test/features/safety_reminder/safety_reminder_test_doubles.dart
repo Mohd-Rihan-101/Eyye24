@@ -13,7 +13,9 @@ import 'package:eyye24_app/features/safety_reminder/presentation/providers/safet
 const testUuid = '3f0e8c1a-6b2d-4c7e-9a51-0d2f6b7c8e90';
 
 /// The documented common `data` object (SAFETY-REMINDER-APIs.txt).
+/// `configured` is left out unless given, like an older backend.
 Map<String, Object?> reminderJson({
+  bool? configured,
   bool enabled = true,
   int intervalHours = 12,
   Object? nextDueAt = '2026-12-21T22:00:00.000000Z',
@@ -23,6 +25,7 @@ Map<String, Object?> reminderJson({
   String serverTime = '2026-12-21T10:00:05.000000Z',
 }) => {
   'enabled': enabled,
+  'configured': ?configured,
   'interval_hours': intervalHours,
   'next_due_at': nextDueAt,
   'last_check_in_at': lastCheckInAt,
@@ -56,9 +59,11 @@ Map<String, Object?> checkInEnvelope({
   },
 };
 
-/// A server reminder as the domain sees it.
+/// A server reminder as the domain sees it. [configured] null is an older
+/// backend that does not send the flag.
 SafetyReminder serverReminder({
   bool enabled = true,
+  bool? configured,
   ReminderInterval interval = ReminderInterval.twelveHours,
   DateTime? next,
   DateTime? last,
@@ -66,6 +71,7 @@ SafetyReminder serverReminder({
   DateTime? missedAlertSentAt,
 }) => SafetyReminder(
   enabled: enabled,
+  configured: configured,
   interval: interval,
   status:
       status ?? (enabled ? SafetyReminderStatus.ok : SafetyReminderStatus.off),
@@ -112,9 +118,11 @@ class FakeSafetyReminderRemote implements SafetyReminderRemoteDataSource {
     updates.add((enabled: enabled, interval: interval));
     await updateGate?.future;
     if (failUpdate.isNotEmpty) throw failUpdate.removeAt(0);
-    // Like the server: history (last check-in) is kept.
+    // Like the server: history (last check-in) is kept, and a save leaves
+    // a saved reminder (`configured: true` when the flag is sent).
     return reminder = serverReminder(
       enabled: enabled,
+      configured: reminder.configured == null ? null : true,
       interval: interval,
       last: reminder.lastCheckInAt,
     );
@@ -129,6 +137,7 @@ class FakeSafetyReminderRemote implements SafetyReminderRemoteDataSource {
     final now = DateTime.now();
     if (!replayed) {
       reminder = serverReminder(
+        configured: reminder.configured,
         interval: reminder.interval,
         last: now,
         next: now.add(reminder.interval.duration),

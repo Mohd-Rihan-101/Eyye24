@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/core/widgets/app_button.dart';
+import 'package:eyye24_app/core/widgets/app_selectable_chip.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_state.dart';
 import 'package:eyye24_app/features/home/presentation/widgets/safety_reminder_card.dart';
@@ -124,6 +126,45 @@ void main() {
       final copy = SafetyReminder.fromCacheJson(reminder.toCacheJson());
       expect(copy.toCacheJson(), reminder.toCacheJson());
     });
+
+    test('cache keeps "configured"; an older cached copy without it still '
+        'loads', () {
+      for (final configured in [true, false, null]) {
+        final reminder = serverReminder(enabled: false, configured: configured);
+        final copy = SafetyReminder.fromCacheJson(reminder.toCacheJson());
+        expect(copy.configured, configured);
+      }
+      final old = serverReminder(enabled: false).toCacheJson()
+        ..remove('configured');
+      final copy = SafetyReminder.fromCacheJson(old);
+      expect(copy.configured, isNull);
+      expect(copy.isConfigured, isFalse);
+      expect(
+        () => SafetyReminder.fromCacheJson({...old, 'configured': 'yes'}),
+        throwsFormatException,
+      );
+    });
+
+    test('isConfigured: the flag when sent, else the old guess', () {
+      expect(
+        serverReminder(configured: false, enabled: false).isConfigured,
+        isFalse,
+      );
+      expect(
+        serverReminder(configured: true, enabled: false).isConfigured,
+        isTrue,
+      );
+      expect(serverReminder(configured: true).isConfigured, isTrue);
+      expect(serverReminder(enabled: false).isConfigured, isFalse);
+      expect(
+        serverReminder(
+          enabled: false,
+          last: DateTime(2026, 12, 20),
+        ).isConfigured,
+        isTrue,
+      );
+      expect(serverReminder().isConfigured, isTrue);
+    });
   });
 
   group('SafetyReminderController', () {
@@ -230,6 +271,91 @@ void main() {
         enabled: true,
         interval: ReminderInterval.sixHours,
       ));
+    });
+
+    test('configured true + disabled loads as a saved, switched-off '
+        'reminder, also from the cache after a restart', () async {
+      final store = FakeLocalStore();
+      final remote = FakeSafetyReminderRemote(
+        reminder: serverReminder(
+          enabled: false,
+          configured: true,
+          interval: ReminderInterval.sixHours,
+        ),
+      );
+      var c = _container(remote, store: store);
+      var state = await c.read(safetyReminderProvider.future);
+      expect(state.reminder!.enabled, isFalse);
+      expect(state.reminder!.isConfigured, isTrue);
+      expect(state.reminder!.interval, ReminderInterval.sixHours);
+
+      c.dispose();
+      remote.failFetch.add(offline);
+      c = _container(remote, store: store);
+      state = await c.read(safetyReminderProvider.future);
+      expect(state.isStale, isTrue);
+      expect(state.reminder!.configured, isTrue);
+      expect(state.reminder!.isConfigured, isTrue);
+    });
+
+    test('first save (configured false) is optimistically configured; '
+        'turning it off keeps it configured', () async {
+      final remote = FakeSafetyReminderRemote(
+        reminder: serverReminder(enabled: false, configured: false),
+      );
+      final c = _container(remote);
+      await c.read(safetyReminderProvider.future);
+      expect(_value(c).reminder!.isConfigured, isFalse);
+
+      remote.updateGate = Completer<void>();
+      final notifier = c.read(safetyReminderProvider.notifier);
+      var saving = notifier.save(
+        enabled: true,
+        interval: ReminderInterval.twelveHours,
+      );
+      expect(_value(c).reminder!.configured, isTrue);
+      remote.updateGate!.complete();
+      await saving;
+      expect(_value(c).reminder!.isConfigured, isTrue);
+
+      remote.updateGate = Completer<void>();
+      saving = notifier.save(
+        enabled: false,
+        interval: ReminderInterval.twelveHours,
+      );
+      expect(_value(c).reminder!.enabled, isFalse);
+      expect(_value(c).reminder!.isConfigured, isTrue);
+      remote.updateGate!.complete();
+      expect((await saving).outcome, SafetyReminderOutcome.saved);
+      expect(_value(c).reminder!.enabled, isFalse);
+      expect(_value(c).reminder!.isConfigured, isTrue);
+    });
+
+    test('a failed first save rolls back to configured false', () async {
+      final remote = FakeSafetyReminderRemote(
+        reminder: serverReminder(enabled: false, configured: false),
+      )..failUpdate.add(offline);
+      final c = _container(remote);
+      await c.read(safetyReminderProvider.future);
+      await c
+          .read(safetyReminderProvider.notifier)
+          .save(enabled: true, interval: ReminderInterval.sixHours);
+      expect(_value(c).reminder!.configured, isFalse);
+      expect(_value(c).reminder!.isConfigured, isFalse);
+    });
+
+    test('field missing: the optimistic save does not invent it', () async {
+      final remote = FakeSafetyReminderRemote()..updateGate = Completer();
+      final c = _container(remote);
+      await c.read(safetyReminderProvider.future);
+      final saving = c
+          .read(safetyReminderProvider.notifier)
+          .save(enabled: true, interval: ReminderInterval.sixHours);
+      expect(_value(c).reminder!.configured, isNull);
+      remote.updateGate!.complete();
+      await saving;
+      expect(_value(c).reminder!.configured, isNull);
+      expect(_value(c).reminder!.isConfigured, isTrue);
     });
 
     for (final (name, error, outcome) in [
@@ -486,6 +612,74 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    bool switchValue(WidgetTester tester) =>
+        tester.widget<Switch>(find.byType(Switch)).value;
+
+    ReminderInterval selectedInterval(WidgetTester tester) {
+      final chip = tester
+          .widgetList<AppSelectableChip>(find.byType(AppSelectableChip))
+          .singleWhere((c) => c.selected);
+      return ReminderInterval.values.singleWhere((i) => i.label == chip.label);
+    }
+
+    testWidgets('configured true + disabled: switch OFF with the saved '
+        'interval, "Off" not "Not set", nothing to save', (tester) async {
+      await pumpScreen(
+        tester,
+        FakeSafetyReminderRemote(
+          reminder: serverReminder(
+            enabled: false,
+            configured: true,
+            interval: ReminderInterval.sixHours,
+          ),
+        ),
+      );
+      expect(switchValue(tester), isFalse);
+      expect(selectedInterval(tester), ReminderInterval.sixHours);
+      expect(find.text('Off'), findsOneWidget);
+      expect(find.text('Not set'), findsNothing);
+      final save = tester.widget<AppButton>(
+        find.widgetWithText(AppButton, 'Save Reminder'),
+      );
+      expect(save.onPressed, isNull);
+    });
+
+    testWidgets('configured false: first setup, switch starts ON', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        FakeSafetyReminderRemote(
+          reminder: serverReminder(enabled: false, configured: false),
+        ),
+      );
+      expect(switchValue(tester), isTrue);
+      expect(find.text('Not set'), findsOneWidget);
+    });
+
+    testWidgets('configured true + enabled: switch ON, "Active"', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        FakeSafetyReminderRemote(reminder: serverReminder(configured: true)),
+      );
+      expect(switchValue(tester), isTrue);
+      expect(selectedInterval(tester), ReminderInterval.twelveHours);
+      expect(find.text('Active'), findsOneWidget);
+    });
+
+    testWidgets('field missing, off without history: first setup as before', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        FakeSafetyReminderRemote(reminder: serverReminder(enabled: false)),
+      );
+      expect(switchValue(tester), isTrue);
+      expect(find.text('Not set'), findsOneWidget);
+    });
+
     testWidgets('404: friendly "not available yet", no controls', (
       tester,
     ) async {
@@ -637,6 +831,35 @@ void main() {
       );
       expect(find.text('Set your first reminder'), findsOneWidget);
       expect(find.text('Set Reminder'), findsOneWidget);
+    });
+
+    testWidgets('"configured": false, true + disabled, true + enabled, '
+        'missing', (tester) async {
+      Future<void> pumpReminder(SafetyReminder reminder) =>
+          pumpCard(tester, AsyncData(SafetyReminderState(reminder: reminder)));
+
+      await pumpReminder(serverReminder(enabled: false, configured: false));
+      expect(find.text('Set your first reminder'), findsOneWidget);
+      expect(find.text('Set Reminder'), findsOneWidget);
+
+      // Saved, then turned off, never checked in: not "first reminder".
+      await pumpReminder(serverReminder(enabled: false, configured: true));
+      expect(find.text('Reminder is turned off'), findsOneWidget);
+      expect(find.text('Set your first reminder'), findsNothing);
+      expect(find.text('Edit Reminder'), findsOneWidget);
+      expect(find.text('Active'), findsNothing);
+
+      await pumpReminder(serverReminder(configured: true));
+      expect(
+        find.textContaining('Every 12 hours · Next check-in'),
+        findsOneWidget,
+      );
+      expect(find.text('Edit Reminder'), findsOneWidget);
+      expect(find.text('Active'), findsOneWidget);
+
+      // Older backend: the previous guess.
+      await pumpReminder(serverReminder(enabled: false));
+      expect(find.text('Set your first reminder'), findsOneWidget);
     });
 
     testWidgets('loading, error with Retry, not available, offline copy', (

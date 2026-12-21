@@ -14,7 +14,7 @@ Branch `feature/safety-reminder-realtime`, 2026-12-21. This connects the Safety 
 
 | File | Role |
 |---|---|
-| `lib/features/safety_reminder/domain/safety_reminder.dart` | `SafetyReminder` (server fields + `clockOffset`), `SafetyReminderStatus` (`off/ok/due/missed`), `ReminderInterval.fromHours`, strict `fromJson`, cache JSON, `statusAt()` |
+| `lib/features/safety_reminder/domain/safety_reminder.dart` | `SafetyReminder` (server fields incl. optional `configured`, + `clockOffset`), `isConfigured`, `SafetyReminderStatus` (`off/ok/due/missed`), `ReminderInterval.fromHours`, strict `fromJson`, cache JSON, `statusAt()` |
 | `lib/features/safety_reminder/data/safety_reminder_remote_data_source.dart` | HTTP calls and strict parsing; `SafetyCheckInResult` (`replayed`) |
 | `lib/features/safety_reminder/data/safety_reminder_local_store.dart` | Per-user cache of the last server state, and the queued `PendingCheckIn`; `generateUuidV4()` (no new package) |
 | `lib/features/safety_reminder/data/safety_reminder_repository.dart` | Remote + local store; check-in retry with the same uuid (`RetryPolicy`, idempotent) |
@@ -40,7 +40,23 @@ Branch `feature/safety-reminder-realtime`, 2026-12-21. This connects the Safety 
 
 Riverpod's automatic retry is turned off for this provider (`retry: (_, _) => null`): a `401` must not repeat, and reloads already happen through Retry, on resume (throttled to 30 s, from `InboxResumeRefresher`, only if the provider already exists), when the screen opens, and after a reconnect.
 
-**Home after a restart:** the card shows the server's `enabled`, `interval_hours` and `next_due_at` ("Every 12 hours · Next check-in Today, 10:00 PM"), or "Check-in due now" / "Missed check-in · Check in now". "Set your first reminder" appears only when the server says the reminder is off and has no history (see the known limits).
+**Home after a restart:** the card shows the server's `enabled`, `interval_hours` and `next_due_at` ("Every 12 hours · Next check-in Today, 10:00 PM"), or "Check-in due now" / "Missed check-in · Check in now". "Set your first reminder" appears only when the reminder was never set up (see "Configured" below).
+
+### Configured ("never set up" vs "turned off")
+
+`SafetyReminder.isConfigured` reads the server's `configured` boolean (in `GET`, `PUT` and check-in responses):
+
+| `configured` | Home card | Screen |
+|---|---|---|
+| `false` | "Set your first reminder", button "Set Reminder" | First setup: switch starts on, status "Not set", Save enabled |
+| `true`, `enabled: false` | "Reminder is turned off", button "Edit Reminder" | Switch **off**, the saved interval selected, status "Off", nothing to save |
+| `true`, `enabled: true` | Interval + next check-in (or due / missed), badge "Active" | Switch on, status from the server |
+| missing (older backend) | as before: configured when `enabled` or any history (`last_check_in_at`, `missed_alert_sent_at`) | as before |
+
+- Parsing is strict: a missing field is `null` (the fallback above), anything other than a bool is a `ServerException`.
+- A `PUT` reply with `configured: false` is not a confirmation of the save (the server always answers `true` there).
+- The optimistic save sets `configured: true` (when the backend sends the field), and a failed save rolls back to the previous value.
+- The device cache stores the field; a copy cached before the field existed loads with it missing.
 
 ### Save (`PUT`)
 
@@ -100,7 +116,7 @@ To test a reminder quickly, set `next_due_at` in the **local** `safety_reminders
 
 ## Known limits
 
-- **"Off and no history" looks like "never set up."** `GET` returns the same defaults for a user without a row and for a user who turned the reminder off before ever checking in. Home then shows "Set your first reminder". Backend follow-up (one field): add a `configured` boolean (row exists) to the common `data` object, and `SafetyReminder.isConfigured` can use it.
+- Against an **older backend without `configured`**, "off and no history" still looks like "never set up" (Home shows "Set your first reminder"). The current backend sends the field, so this only affects a server that has not been updated.
 - The screen does not tick: `statusAt` is evaluated on each rebuild (reload, resume, interaction), not on a timer.
 - No local-notification fallback, as the design recommends.
 - The missed alert opens the circle, not a member's location screen: `MemberDetailScreen` needs a `FamilyMember` object in `extra`, and a URL cannot carry one.
@@ -109,8 +125,8 @@ To test a reminder quickly, set `next_due_at` in the **local** `safety_reminders
 
 | File | Covers |
 |---|---|
-| `test/features/safety_reminder/safety_reminder_remote_data_source_test.dart` | GET / PUT / POST bodies and parsing, defaults with no row, malformed data, the 404/401/409/422 mapping, replay, a uuid mismatch, uuid generation |
-| `test/features/safety_reminder/safety_reminder_test.dart` | Domain (`statusAt` with clock offset, cache round trip); notifier (load, stale cache after a restart, error + Retry, 404, 401, optimistic save + rollback ×3, optimistic check-in, offline queue with the same uuid, flush on reconnect, a lost response that comes back as a replay, the queue surviving a restart, 409, 422, 404, resume throttle); screen (small screen, no old notice, not available, Retry, check-in, missed, queued, save failure); Home card states |
+| `test/features/safety_reminder/safety_reminder_remote_data_source_test.dart` | GET / PUT / POST bodies and parsing, defaults with no row, `configured` (false / true + disabled / true + enabled / missing / not a bool; PUT turning off; PUT answering `false`; check-in response), malformed data, the 404/401/409/422 mapping, replay, a uuid mismatch, uuid generation |
+| `test/features/safety_reminder/safety_reminder_test.dart` | Domain (`statusAt` with clock offset, cache round trip, `configured` in the cache and an older cache without it, `isConfigured` fallback); notifier (load, configured + disabled incl. from cache after a restart, optimistic first save → configured and turning off keeps it, failed first save rolls back, field missing stays missing, stale cache after a restart, error + Retry, 404, 401, optimistic save + rollback ×3, optimistic check-in, offline queue with the same uuid, flush on reconnect, a lost response that comes back as a replay, the queue surviving a restart, 409, 422, 404, resume throttle); screen (the four `configured` cases: switch, selected interval, status, Save; small screen, no old notice, not available, Retry, check-in, missed, queued, save failure); Home card states incl. the four `configured` cases |
 | `test/features/safety_reminder/safety_reminder_notifications_test.dart` | Exact type parsing, categories, tap destinations (valid and invalid ids), the inbox row, the dashboard notice |
 | `test/features/safety_reminder/safety_check_remote_data_source_test.dart` | Unchanged for the old client. Its UI test now asserts that the check-in uses the reminder API and makes no request through the shared client (old flag off and on). |
 | `test/features/home/home_screen_test.dart` | Uses `safetyReminderOverrides(FakeSafetyReminderRemote())`; the save → Home card flow now goes through the fake API |

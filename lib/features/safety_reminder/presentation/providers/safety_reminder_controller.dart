@@ -335,16 +335,20 @@ class SafetyReminderController extends AsyncNotifier<SafetyReminderState> {
 
   /// Mirrors the server's rules: enabling or a new interval starts a new
   /// cycle now; the same settings again change nothing; off clears it.
+  /// Any save leaves a saved reminder (`configured: true`); when the
+  /// backend does not send the flag it stays absent.
   SafetyReminder _optimisticSave(
     SafetyReminder previous,
     bool enabled,
     ReminderInterval interval,
   ) {
+    bool? configured() => previous.configured == null ? null : true;
     if (!enabled) {
       return previous.copyWith(
         enabled: false,
         interval: interval,
         status: SafetyReminderStatus.off,
+        configured: configured,
         nextCheckInAt: () => null,
       );
     }
@@ -353,6 +357,7 @@ class SafetyReminderController extends AsyncNotifier<SafetyReminderState> {
       enabled: true,
       interval: interval,
       status: SafetyReminderStatus.ok,
+      configured: configured,
       nextCheckInAt: () => previous.serverNow(_now()).add(interval.duration),
     );
   }

@@ -53,6 +53,7 @@ class SafetyReminder {
     required this.enabled,
     required this.interval,
     required this.status,
+    this.configured,
     this.nextCheckInAt,
     this.lastCheckInAt,
     this.missedAlertSentAt,
@@ -63,6 +64,12 @@ class SafetyReminder {
   final bool enabled;
   final ReminderInterval interval;
   final SafetyReminderStatus status;
+
+  /// `configured`: true when the user has a saved reminder (even one that is
+  /// turned off), false when it was never set up. Null when the backend did
+  /// not send the field (an older backend); [isConfigured] then falls back
+  /// to guessing from the other fields.
+  final bool? configured;
 
   /// `next_due_at`: when the next check-in is due. Null while off.
   final DateTime? nextCheckInAt;
@@ -82,12 +89,13 @@ class SafetyReminder {
   /// to the device time to get the server's time.
   final Duration clockOffset;
 
-  /// The server has no "configured" flag and answers defaults when no
-  /// reminder was ever saved. A reminder that is on, or has any history,
-  /// is configured; an "off" reminder without history reads as never set
-  /// up (the backend cannot tell those two apart).
+  /// Whether the user ever saved a reminder: the server's [configured] flag.
+  /// Without it (older backend) a reminder that is on, or has any history,
+  /// counts as configured, and an "off" reminder without history reads as
+  /// never set up.
   bool get isConfigured =>
-      enabled || lastCheckInAt != null || missedAlertSentAt != null;
+      configured ??
+      (enabled || lastCheckInAt != null || missedAlertSentAt != null);
 
   bool get isActive => enabled;
 
@@ -117,6 +125,7 @@ class SafetyReminder {
     bool? enabled,
     ReminderInterval? interval,
     SafetyReminderStatus? status,
+    bool? Function()? configured,
     DateTime? Function()? nextCheckInAt,
     DateTime? Function()? lastCheckInAt,
     DateTime? Function()? missedAlertSentAt,
@@ -125,6 +134,7 @@ class SafetyReminder {
       enabled: enabled ?? this.enabled,
       interval: interval ?? this.interval,
       status: status ?? this.status,
+      configured: configured != null ? configured() : this.configured,
       nextCheckInAt: nextCheckInAt != null
           ? nextCheckInAt()
           : this.nextCheckInAt,
@@ -151,7 +161,13 @@ class SafetyReminder {
     final status = SafetyReminderStatus.fromWire(json['status']);
     final grace = json['grace_minutes'];
     final serverTime = _requiredDate(json, 'server_time');
+    final configured = json['configured'];
     if (enabled is! bool) throw const FormatException('enabled');
+    // Optional (older backends do not send it), but a malformed value is an
+    // error, not a guess.
+    if (configured != null && configured is! bool) {
+      throw const FormatException('configured');
+    }
     if (interval == null) throw const FormatException('interval_hours');
     if (status == null) throw const FormatException('status');
     if (grace is! int || grace < 0) {
@@ -161,6 +177,7 @@ class SafetyReminder {
       enabled: enabled,
       interval: interval,
       status: status,
+      configured: configured as bool?,
       nextCheckInAt: _optionalDate(json, 'next_due_at'),
       lastCheckInAt: _optionalDate(json, 'last_check_in_at'),
       missedAlertSentAt: _optionalDate(json, 'missed_alert_sent_at'),
@@ -174,6 +191,7 @@ class SafetyReminder {
     'enabled': enabled,
     'interval_hours': interval.hours,
     'status': status.wireValue,
+    'configured': configured,
     'next_due_at': nextCheckInAt?.toUtc().toIso8601String(),
     'last_check_in_at': lastCheckInAt?.toUtc().toIso8601String(),
     'missed_alert_sent_at': missedAlertSentAt?.toUtc().toIso8601String(),
@@ -187,7 +205,10 @@ class SafetyReminder {
     final status = SafetyReminderStatus.fromWire(json['status']);
     final grace = json['grace_minutes'];
     final offset = json['clock_offset_ms'];
+    // Absent from copies cached before the field existed.
+    final configured = json['configured'];
     if (enabled is! bool ||
+        (configured != null && configured is! bool) ||
         interval == null ||
         status == null ||
         grace is! int ||
@@ -198,6 +219,7 @@ class SafetyReminder {
       enabled: enabled,
       interval: interval,
       status: status,
+      configured: configured as bool?,
       nextCheckInAt: _optionalDate(json, 'next_due_at'),
       lastCheckInAt: _optionalDate(json, 'last_check_in_at'),
       missedAlertSentAt: _optionalDate(json, 'missed_alert_sent_at'),
