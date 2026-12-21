@@ -108,6 +108,16 @@ abstract final class ApiEndpoints {
   static String familySafetyCheck(String familyId) =>
       '$families/${Uri.encodeComponent(familyId)}/safety-check';
 
+  // Safety Reminder (eyye24-Backend Api Docs/SAFETY-REMINDER-APIs.txt).
+  // The reminder belongs to the token's user; no id in the path.
+
+  /// `GET`: the signed-in user's reminder. `PUT` JSON
+  /// `{enabled, interval_hours}`: save it.
+  static const String safetyReminder = '/safety-reminder';
+
+  /// `POST` JSON `{check_in_uuid}`: "I'm safe". Idempotent per uuid.
+  static const String safetyReminderCheckIn = '$safetyReminder/check-in';
+
   // SOS (FCM-apis.txt APIs 10, 14-16; PROPOSED contract, behind
   // `EYYE24_SOS_API`).
 

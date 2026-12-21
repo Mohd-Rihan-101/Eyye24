@@ -14,6 +14,18 @@ enum NotificationType {
   /// app's original name (used in hand-sent FCM HTTP v1 tests) and is still
   /// accepted, as an explicitly listed alias.
   sosAlert('sos', aliases: {'sos_alert'}),
+
+  /// To the user when their Safety Reminder check-in is due
+  /// (`ProcessSafetyReminders`, SAFETY-REMINDER-APIs.txt). Data:
+  /// `recipient_user_id`, `due_at`.
+  safetyReminderDue('safety_reminder_due'),
+
+  /// To each Safe Circle member when someone missed a check-in. Data:
+  /// `recipient_user_id`, `family_id`, `subject_user_id`, `due_at`,
+  /// `location_shared`, and (only when shared) `latitude`, `longitude`,
+  /// `location_recorded_at`. The coordinates are never displayed from the
+  /// payload.
+  safetyCheckMissed('safety_check_missed'),
   unknown('');
 
   const NotificationType(this.wireValue, {this.aliases = const {}});

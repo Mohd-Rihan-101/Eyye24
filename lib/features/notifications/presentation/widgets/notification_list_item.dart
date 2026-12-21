@@ -32,6 +32,11 @@ _CategoryStyle _styleFor(AppNotificationCategory category) {
       background: AppColors.warningSoft,
       foreground: AppColors.warning,
     ),
+    AppNotificationCategory.safetyCheckMissed => (
+      icon: Icons.person_search_rounded,
+      background: AppColors.errorSoft,
+      foreground: AppColors.error,
+    ),
     AppNotificationCategory.general => (
       icon: Icons.notifications_rounded,
       background: AppColors.navySoft,

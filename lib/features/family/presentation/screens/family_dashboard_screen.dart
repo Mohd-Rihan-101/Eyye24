@@ -14,6 +14,7 @@ import '../../../../core/widgets/app_error_view.dart';
 import '../../../../core/widgets/app_feature_placeholder.dart';
 import '../../../../core/widgets/app_icon_badge.dart';
 import '../../../../core/widgets/app_loader.dart';
+import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/demo_badge.dart';
 import '../../../auth/presentation/providers/auth_error_mapper.dart';
@@ -38,10 +39,19 @@ import 'member_detail_screen.dart';
 /// Owner/Admin ([FamilyRole]); Leave Group calls `POST .../leave` (an Owner
 /// is asked to transfer ownership first). The backend decides every action.
 class FamilyDashboardScreen extends ConsumerWidget {
-  const FamilyDashboardScreen({super.key, this.familyId});
+  const FamilyDashboardScreen({
+    super.key,
+    this.familyId,
+    this.missedCheckInUserId,
+  });
 
   /// The family to show; null falls back to the user's first family.
   final String? familyId;
+
+  /// Account id of a member who missed a safety check-in (from a tapped
+  /// `safety_check_missed` notification). Only picks which loaded member
+  /// the notice names; nothing from the notification is shown.
+  final String? missedCheckInUserId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -201,6 +211,11 @@ class FamilyDashboardScreen extends ConsumerWidget {
               const SizedBox(height: AppConstants.spacingLg),
             ],
 
+            if (missedCheckInUserId case final missedId?) ...[
+              _MissedCheckInNotice(familyId: group.id, userId: missedId),
+              const SizedBox(height: AppConstants.spacingLg),
+            ],
+
             _MembersSection(familyId: group.id, demoMembers: demoMembers),
 
             if (demoInvitations.isNotEmpty) ...[
@@ -228,6 +243,30 @@ class FamilyDashboardScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Names the member who missed a safety check-in, from the members list the
+/// server returned. A member who is not (or no longer) in the list gets a
+/// generic line; nothing is taken from the notification.
+class _MissedCheckInNotice extends ConsumerWidget {
+  const _MissedCheckInNotice({required this.familyId, required this.userId});
+
+  final String familyId;
+  final String userId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final members = ref.watch(familyMembersProvider(familyId)).value;
+    final member = members?.where((m) => m.userId == userId).firstOrNull;
+    final who = member?.displayName ?? 'A member of this Safe Circle';
+    return AppNotice(
+      icon: Icons.warning_amber_rounded,
+      tone: AppCardTone.warning,
+      message:
+          '$who missed a safety check-in. Try calling them, or check the '
+          'map if they share their location.',
     );
   }
 }

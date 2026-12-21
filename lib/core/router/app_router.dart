@@ -36,6 +36,8 @@ import '../../features/location/presentation/screens/family_map_screen.dart';
 import '../../features/location/presentation/screens/tracking_mode_screen.dart';
 import '../../features/lost_phone/presentation/screens/lost_phone_screen.dart';
 import '../../features/notifications/presentation/screens/notification_center_screen.dart';
+import '../../features/notifications/presentation/notification_tap_router.dart'
+    show notificationPayloadId;
 import '../../features/profile/presentation/screens/delete_account_otp_screen.dart';
 import '../../features/profile/presentation/screens/delete_account_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
@@ -187,7 +189,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.familyDashboard,
         builder: (context, state) => FamilyDashboardScreen(
-          familyId: state.extra is String ? state.extra as String : null,
+          familyId: state.extra is String
+              ? state.extra as String
+              : notificationPayloadId(state.uri.queryParameters['family_id']),
+          missedCheckInUserId: notificationPayloadId(
+            state.uri.queryParameters['missed_user_id'],
+          ),
         ),
       ),
       GoRoute(
