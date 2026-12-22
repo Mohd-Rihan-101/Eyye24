@@ -4,16 +4,17 @@ import 'notification_payload.dart';
 ///
 /// This is a UI grouping, not the wire contract: [NotificationType] stays the
 /// single list of `data.type` values the backend has agreed to
-/// (docs/FCM_BACKEND_CONTRACT.md). Only [familyInvitation] and [sosAlert]
-/// have a confirmed type today, so a received push can only become one of
-/// those two or [general]. [familyMemberJoined] and [safetyReminder] are
-/// ready for the UI but nothing produces them until the backend defines
-/// their types — map them in [fromType] then.
+/// (docs/FCM_BACKEND_CONTRACT.md, SAFETY-REMINDER-APIs.txt). A received
+/// push becomes [familyInvitation], [sosAlert], [safetyReminder]
+/// (`safety_reminder_due`), [safetyCheckMissed] (`safety_check_missed`) or
+/// [general]. [familyMemberJoined] is ready for the UI but nothing produces
+/// it until the backend defines its type — map it in [fromType] then.
 enum AppNotificationCategory {
   familyInvitation('Family invitation'),
   familyMemberJoined('Member joined'),
   sosAlert('Emergency alert'),
   safetyReminder('Safety reminder'),
+  safetyCheckMissed('Missed check-in'),
   general('Notification');
 
   const AppNotificationCategory(this.label);
@@ -27,6 +28,8 @@ enum AppNotificationCategory {
     return switch (type) {
       NotificationType.familyInvitation => familyInvitation,
       NotificationType.sosAlert => sosAlert,
+      NotificationType.safetyReminderDue => safetyReminder,
+      NotificationType.safetyCheckMissed => safetyCheckMissed,
       NotificationType.unknown => general,
     };
   }

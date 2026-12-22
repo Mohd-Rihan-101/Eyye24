@@ -21,6 +21,8 @@ String resolveNotificationRoute(NotificationPayload payload) {
   return switch (payload.type) {
     NotificationType.familyInvitation => RoutePaths.safeCircle,
     NotificationType.sosAlert => RoutePaths.home,
+    NotificationType.safetyReminderDue => RoutePaths.home,
+    NotificationType.safetyCheckMissed => RoutePaths.safeCircle,
     NotificationType.unknown => RoutePaths.home,
   };
 }
@@ -35,7 +37,15 @@ typedef NotificationDestination = ({String route, String? pushed});
 ///    loads the invitations with the user's token; the id only picks which
 ///    one to emphasise, and a missing or malformed id opens the list alone;
 ///  * with the SOS API on ([sosApiEnabled]), an SOS push opens Home with
-///    that alert's detail screen on top.
+///    that alert's detail screen on top;
+///  * `safety_reminder_due` opens Home with the Safety Reminder screen on
+///    top (it loads the reminder with the user's token);
+///  * `safety_check_missed` opens Safe Circle with that circle
+///    (`data.family_id`) on top, pointing out the member who missed the
+///    check-in (`data.subject_user_id`). The dashboard loads the circle and
+///    its members with the user's token; a missing or malformed family id
+///    opens Safe Circle alone, and a malformed subject id only drops the
+///    pointer. The payload's coordinates are never used.
 ///
 /// For SOS, the ids are the backend's own `data.family_id` and `data.sos_id`
 /// (`SosController` -> `NotificationService::notify`, sent as strings). They
@@ -59,6 +69,28 @@ NotificationDestination resolveNotificationDestination(
     return (
       route: route,
       pushed: RoutePaths.familyInvitationsFor(invitationId),
+    );
+  }
+  if (payload.type == NotificationType.safetyReminderDue) {
+    return (route: route, pushed: RoutePaths.safetyReminder);
+  }
+  if (payload.type == NotificationType.safetyCheckMissed) {
+    final familyId = notificationPayloadId(payload.data['family_id']);
+    if (familyId == null) {
+      AppLogger.warning(
+        'Missed check-in notification without a valid family_id; opening '
+        'Safe Circle.',
+      );
+      return (route: route, pushed: null);
+    }
+    return (
+      route: route,
+      pushed: RoutePaths.familyDashboardFor(
+        familyId,
+        missedCheckInUserId: notificationPayloadId(
+          payload.data['subject_user_id'],
+        ),
+      ),
     );
   }
   if (payload.type != NotificationType.sosAlert || !sosApiEnabled) {

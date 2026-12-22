@@ -43,13 +43,13 @@ import '../widgets/safety_status_section.dart';
 ///
 /// SOS has no backend yet: in demo mode the card opens the local SOS demo
 /// flow (which sends nothing), otherwise it is an honest placeholder. The Quick
-/// Actions (Lost Phone, Call, WhatsApp) and Safety Reminder
+/// Actions (Lost Phone, Call, WhatsApp)
 /// open their own screens, which are UI/local-state only — nothing here
 /// performs a real emergency/alert/tracking operation. Safe Circle uses the
 /// backend-loaded [familyProvider] state (no invented members); the Safety
 /// Status module uses the real, local [locationConsentProvider] state (no
 /// invented "Safe" live status); the Safety Reminder card reflects the
-/// local [safetyReminderProvider] state.
+/// server-backed [safetyReminderProvider] state.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -201,7 +201,9 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 32),
 
               SafetyReminderCard(
-                reminder: reminder,
+                state: reminder,
+                onRetry: () =>
+                    ref.read(safetyReminderProvider.notifier).refresh(),
                 onSetReminder: () => context.push(RoutePaths.safetyReminder),
               ),
               const SizedBox(height: 32),

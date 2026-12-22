@@ -31,6 +31,7 @@ import 'package:eyye24_app/core/storage/local_store.dart';
 import '../../support/demo_test_doubles.dart';
 import '../../support/subscription_test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../safety_reminder/safety_reminder_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
 
 /// Home uses go_router (profile header button, Safe Circle card, Safety
@@ -63,6 +64,8 @@ Widget _wrap([
       sosApiEnabledProvider.overrideWithValue(sosApi),
     // In-memory local store (Screen Time awaits its saved consent).
     localStoreProvider.overrideWithValue(FakeLocalStore()),
+    // The Safety Reminder API is a fake: by default no reminder was saved.
+    ...safetyReminderOverrides(FakeSafetyReminderRemote()),
     if (planAdmin) planAdminOverride,
   ],
   child: MaterialApp.router(
@@ -421,6 +424,14 @@ void main() {
     await tester.tap(find.text('Edit Reminder'));
     await tester.pumpAndSettle();
     expect(find.text("I'm Safe — Check In"), findsOneWidget);
+    // Check in once: an "off" reminder with no history reads exactly like
+    // "never set up" in GET /safety-reminder (see
+    // docs/SAFETY_REMINDER_FRONTEND.md, known limits).
+    await tester.tap(find.text("I'm Safe — Check In"));
+    await tester.pumpAndSettle();
+    // Let the "Checked in" SnackBar time out so it no longer covers Save.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(Switch));
     await tester.pump();
