@@ -346,7 +346,8 @@ void main() {
   });
 
   for (final (tile, screenText) in const [
-    ('Lost Phone', 'Choose a device'),
+    // No circles in the default fake: the member list's empty state.
+    ('Lost Phone', 'No family members yet'),
     ('Call', 'Call Family'),
     ('WhatsApp', 'Message Family'),
   ]) {
@@ -735,14 +736,14 @@ void main() {
             lost.height,
             greaterThanOrEqualTo(QuickActionTile.wideMinHeight),
           );
-          for (final text in ['Lost Phone', 'Track your phone']) {
+          for (final text in ['Lost Phone', 'Track a family member']) {
             final rect = tester.getRect(find.text(text));
             expect(rect.top, greaterThanOrEqualTo(lost.top));
             expect(rect.bottom, lessThanOrEqualTo(lost.bottom));
           }
 
           for (final (tile, screenText) in const [
-            ('Lost Phone', 'Choose a device'),
+            ('Lost Phone', 'No family members yet'),
             ('Call', 'Call Family'),
             ('WhatsApp', 'Message Family'),
           ]) {

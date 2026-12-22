@@ -95,6 +95,10 @@ abstract final class RoutePaths {
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
   static const String specialRing = '/special-ring';
   static const String lostPhone = '/lost-phone';
+
+  /// One member's live location, pushed from Lost Phone. The member is the
+  /// route's `extra` (a `FamilyContact`).
+  static const String lostPhoneTrack = '$lostPhone/track';
   static const String contactCall = '/contact/call';
   static const String contactWhatsApp = '/contact/whatsapp';
 

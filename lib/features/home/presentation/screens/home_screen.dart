@@ -155,7 +155,7 @@ class HomeScreen extends ConsumerWidget {
                 key: const ValueKey('quick-action-lost-phone'),
                 icon: Icons.phone_locked,
                 label: 'Lost Phone',
-                subtitle: 'Track your phone',
+                subtitle: 'Track a family member',
                 iconBackground: AppColors.navySoft,
                 iconColor: AppColors.navy,
                 prominent: true,
