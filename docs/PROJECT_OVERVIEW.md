@@ -1,5 +1,35 @@
 # EYYE24 — Project Overview
 
+## 0. Both codebases (read-only discovery, 2026-12-21)
+
+| Folder | What | Notes |
+|---|---|---|
+| `eyye24_app/` | Flutter client (Android first). Branch `main` @ `77a8586`; only generated plugin files and `pubspec.yaml` differ from it | Detailed below (§1–6, from the 2026-11-29 audit, still accurate in structure) |
+| `eyye24-Backend/` | Laravel 13.6 API (PHP ^8.3; `bootstrap/app.php` config, no HTTP Kernel), Sanctum bearer tokens, MySQL/MariaDB, `database` queue, Razorpay, FCM HTTP v1, Bulk9 WhatsApp/SMS, admin panel (Blade + Spatie permissions) and the marketing website | A **local copy**, git `main` @ `22599f3` (baseline commits of 2026-12-21, working tree clean). `.env` is git-ignored; `public/up.php` and `public/error_log` are tracked. Logs and `public/error_log` show the production server runs on cPanel shared hosting (`/home5/eyyecom/public_html`) |
+
+Production API: `https://eyye24.com/api/v1` (Sanctum). The app talks only to the `v1` group in `routes/api.php`.
+
+Companion documents (2026-12-21):
+- [BACKEND_MAP.md](BACKEND_MAP.md): routes, controllers, services, jobs, config.
+- [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md): the push/SOS/family tables, keys, row counts.
+- [FLOWS_APP_TO_BACKEND.md](FLOWS_APP_TO_BACKEND.md): login + device token, create circle, SOS trigger/ack/resolve, payment.
+- [PUSH_DIAGNOSIS.md](PUSH_DIAGNOSIS.md): why the SOS push does not reach the receiver.
+- [ROADMAP.md](ROADMAP.md): fix plan and the security/consistency gaps.
+- [BACKEND_CONVENTIONS.md](BACKEND_CONVENTIONS.md): how the existing API is written, and how to add an endpoint the same way.
+- [SAFETY_REMINDER_DESIGN.md](SAFETY_REMINDER_DESIGN.md): Safety Reminder audit and production design (tables, API, scheduler, app plan).
+- [SAFETY_REMINDER_DEVICE_TEST.md](SAFETY_REMINDER_DEVICE_TEST.md): device test of the Safety Reminder against a local backend.
+
+### Production status (2026-12-22)
+
+- **Safety Reminder backend: live on production.** The two migrations (`2026_12_21_000001_create_safety_reminders_table`, `2026_12_21_000002_add_reminder_fields_to_safety_checkins_table`) have been applied. A server cron entry runs `php artisan safety-reminders:process` **directly, once a minute**. The Laravel scheduler path (`schedule:run` → `routes/console.php`) is **bypassed**, so the `withoutOverlapping()` / `onOneServer()` guards in SAFETY_REMINDER_DESIGN.md §3.3 do not apply. Duplicate protection rests on the command's conditional claim updates alone.
+- **FCM push: still broken.** The backend sends through Firebase project `eyye24-48ce8-9b19a`, but the app's device tokens belong to `eyye24-48ce8` ([PUSH_DIAGNOSIS.md](PUSH_DIAGNOSIS.md) §2). Every backend push (SOS, invitations, safety reminders, missed check-in alerts) is therefore rejected. Users only see the inbox records until the backend's FCM service account and `FCM_PROJECT_ID` are switched to `eyye24-48ce8`.
+
+What the evidence on this machine can and cannot show:
+- Backend **code** and the backend `.env` / service-account file are local copies (dated 2026-12-20). The production server's own `.env` may differ. Every finding that depends on configuration says so.
+- The only database available locally is `eyye24_db` (XAMPP MariaDB 10.11). It is the backend developer's **development** snapshot (its `failed_jobs` paths point to `D:\laragon\www\local\eyee24`). It has **no** SOS, notification or delivery rows. Production rows (SOS 1, 2 and the later tests) are not on this machine.
+
+---
+
 Audit date: 2026-11-29 · Branch `main` @ `e51e728` plus uncommitted Razorpay work (see TECHNICAL_ISSUES.md §1).
 Method: read-only inspection of source, config, tests and `docs/`. `flutter analyze` and `flutter test` were run, and no source file was changed.
 
