@@ -17,6 +17,8 @@ class FamilyContact {
     required this.circleName,
     this.relationship,
     this.otherCircles = 0,
+    this.userId,
+    this.circleIds = const [],
   });
 
   /// Unique within one list; not a backend ID.
@@ -35,6 +37,14 @@ class FamilyContact {
 
   /// How many more of the user's circles they are in.
   final int otherCircles;
+
+  /// The person's account ID ([FamilyMember.userId]), the ID the member
+  /// location routes take. Null when no row for them carried one.
+  final String? userId;
+
+  /// The IDs of the user's circles this person is in, in Safe Circle list
+  /// order: [circleName]'s first.
+  final List<String> circleIds;
 
   String get initial =>
       name.isEmpty ? '?' : name.characters.first.toUpperCase();
@@ -134,13 +144,18 @@ FamilyContact _merge(String id, List<_Row> rows) {
   final phone = rows
       .map((row) => row.phone)
       .reduce((best, next) => next.kind.index < best.kind.index ? next : best);
+  final circleIds = {for (final row in rows) row.circle.id}.toList();
   return FamilyContact(
     id: id,
     name: named.member.displayName,
     phone: phone,
     relationship: first.member.relationshipLabel,
     circleName: first.circle.name,
-    otherCircles: {for (final row in rows) row.circle.id}.length - 1,
+    otherCircles: circleIds.length - 1,
+    userId: rows
+        .map((row) => row.member.userId)
+        .firstWhere((userId) => userId != null, orElse: () => null),
+    circleIds: List.unmodifiable(circleIds),
   );
 }
 

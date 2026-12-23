@@ -35,6 +35,7 @@ import '../../features/location/presentation/screens/location_permission_screen.
 import '../../features/location/presentation/screens/family_map_screen.dart';
 import '../../features/location/presentation/screens/tracking_mode_screen.dart';
 import '../../features/lost_phone/presentation/screens/lost_phone_screen.dart';
+import '../../features/lost_phone/presentation/screens/member_track_screen.dart';
 import '../../features/notifications/presentation/screens/notification_center_screen.dart';
 import '../../features/notifications/presentation/notification_tap_router.dart'
     show notificationPayloadId;
@@ -288,6 +289,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.lostPhone,
         builder: (context, state) => const LostPhoneScreen(),
+        routes: [
+          GoRoute(
+            // RoutePaths.lostPhoneTrack.
+            path: 'track',
+            builder: (context, state) => MemberTrackScreen(
+              contact: state.extra is FamilyContact
+                  ? state.extra! as FamilyContact
+                  : null,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: RoutePaths.contactCall,
