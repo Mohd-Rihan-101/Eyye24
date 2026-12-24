@@ -8,6 +8,7 @@ import '../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../auth/presentation/providers/auth_session_state.dart';
 import '../../sos/presentation/providers/sos_api_providers.dart';
+import '../../sos/presentation/providers/sos_live_controllers.dart';
 import '../domain/notification_payload.dart';
 import 'providers/notification_center_controller.dart';
 
@@ -23,6 +24,8 @@ String resolveNotificationRoute(NotificationPayload payload) {
     NotificationType.sosAlert => RoutePaths.home,
     NotificationType.safetyReminderDue => RoutePaths.home,
     NotificationType.safetyCheckMissed => RoutePaths.safeCircle,
+    NotificationType.sosResolved => RoutePaths.home,
+    NotificationType.sosAcknowledged => RoutePaths.home,
     NotificationType.unknown => RoutePaths.home,
   };
 }
@@ -36,8 +39,9 @@ typedef NotificationDestination = ({String route, String? pushed});
 ///    highlighting `data.invitation_id` when it is a valid id. The screen
 ///    loads the invitations with the user's token; the id only picks which
 ///    one to emphasise, and a missing or malformed id opens the list alone;
-///  * with the SOS API on ([sosApiEnabled]), an SOS push opens Home with
-///    that alert's detail screen on top;
+///  * with the SOS API on ([sosApiEnabled]), an SOS push — and an SOS update
+///    (`sos_resolved`, `sos_acknowledged`) — opens Home with that alert's
+///    detail screen on top;
 ///  * `safety_reminder_due` opens Home with the Safety Reminder screen on
 ///    top (it loads the reminder with the user's token);
 ///  * `safety_check_missed` opens Safe Circle with that circle
@@ -93,7 +97,13 @@ NotificationDestination resolveNotificationDestination(
       ),
     );
   }
-  if (payload.type != NotificationType.sosAlert || !sosApiEnabled) {
+  final opensSosAlert = switch (payload.type) {
+    NotificationType.sosAlert ||
+    NotificationType.sosResolved ||
+    NotificationType.sosAcknowledged => true,
+    _ => false,
+  };
+  if (!opensSosAlert || !sosApiEnabled) {
     return (route: route, pushed: null);
   }
   final familyId = notificationPayloadId(payload.data['family_id']);
@@ -193,9 +203,25 @@ class NotificationTapRouter {
       pending,
       sosApiEnabled: _ref.read(sosApiEnabledProvider),
     );
-    router.go(destination.route);
     final pushed = destination.pushed;
+    if (pushed != null) _refreshUpdatedSos(pending);
+    router.go(destination.route);
     if (pushed != null) router.push(pushed);
+  }
+
+  /// An SOS update means the alert changed. If its screen is already open,
+  /// the pushed one would reuse what that screen loaded earlier (e.g. still
+  /// "active" after `sos_resolved`), so the alert is loaded again. Does
+  /// nothing when no screen has it loaded.
+  void _refreshUpdatedSos(NotificationPayload payload) {
+    if (payload.type != NotificationType.sosResolved &&
+        payload.type != NotificationType.sosAcknowledged) {
+      return;
+    }
+    final familyId = notificationPayloadId(payload.data['family_id']);
+    final sosId = notificationPayloadId(payload.data['sos_id']);
+    if (familyId == null || sosId == null) return;
+    _ref.invalidate(sosAlertProvider((familyId: familyId, sosId: sosId)));
   }
 
   /// `data.notification_id` is the backend's inbox record id (sent with SOS

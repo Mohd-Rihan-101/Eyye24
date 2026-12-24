@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/app_router.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/features/auth/domain/auth_user.dart';
@@ -12,6 +13,7 @@ import 'package:eyye24_app/features/notifications/domain/push_message.dart';
 import 'package:eyye24_app/features/notifications/presentation/providers/notification_center_controller.dart';
 import 'package:eyye24_app/features/notifications/presentation/screens/notification_center_screen.dart';
 import 'package:eyye24_app/features/notifications/presentation/widgets/notification_list_item.dart';
+import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/main.dart';
 
@@ -179,5 +181,88 @@ void main() {
     expect(sos.detailCalls, isEmpty);
     expect(container.read(notificationCenterProvider).unreadCount, 0);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('SOS update cards', () {
+    Future<ProviderContainer> tapCard(
+      WidgetTester tester,
+      FakeSosRemoteDataSource sos,
+      String type, {
+      String sosId = '501',
+    }) async {
+      final container = await _openNotificationCenter(tester, sos: sos);
+      _receive(container, {'type': type, 'sos_id': sosId, 'family_id': '12'});
+      await tester.pumpAndSettle();
+      expect(find.text('SOS update · Just now'), findsOneWidget);
+      await tester.tap(find.byType(NotificationListItem));
+      await tester.pumpAndSettle();
+      expect(container.read(notificationCenterProvider).unreadCount, 0);
+      return container;
+    }
+
+    testWidgets('sos_resolved opens the resolved alert, with no actions', (
+      tester,
+    ) async {
+      final sos = FakeSosRemoteDataSource()
+        ..details = sosTestAlert(
+          familyId: '12',
+          triggeredBy: '7',
+          status: SosStatus.resolved,
+        );
+      final container = await tapCard(tester, sos, 'sos_resolved');
+
+      expect(_location(container), '/sos/alerts/12/501');
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+      expect(sos.acknowledgeCalls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('sos_acknowledged opens the sender\'s own, still active '
+        'alert', (tester) async {
+      final sos = FakeSosRemoteDataSource()
+        ..details = sosTestAlert(familyId: '12');
+      final container = await tapCard(tester, sos, 'sos_acknowledged');
+
+      expect(_location(container), '/sos/alerts/12/501');
+      expect(find.text('This SOS is active.'), findsOneWidget);
+      expect(find.text("I'm Safe — Resolve"), findsOneWidget);
+      expect(sos.resolveCalls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final (error, message) in const [
+      (
+        UnauthorizedException('no', statusCode: 403),
+        "You don't have permission to do this for this Safe Circle.",
+      ),
+      (
+        ServerException('gone', statusCode: 404),
+        'This SOS alert could not be found.',
+      ),
+    ]) {
+      testWidgets('an alert the user can no longer open: "$message" with '
+          'Retry', (tester) async {
+        final sos = FakeSosRemoteDataSource()..detailsError = error;
+        final container = await tapCard(tester, sos, 'sos_resolved');
+
+        expect(_location(container), '/sos/alerts/12/501');
+        expect(find.text(message), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    for (final type in ['sos_resolved', 'sos_acknowledged']) {
+      testWidgets('$type with an invalid id is marked read and stays on the '
+          'list', (tester) async {
+        final sos = FakeSosRemoteDataSource();
+        final container = await tapCard(tester, sos, type, sosId: '0');
+
+        expect(_location(container), RoutePaths.notifications);
+        expect(sos.detailCalls, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   });
 }

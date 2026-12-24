@@ -11,6 +11,7 @@ import 'package:eyye24_app/features/family/presentation/providers/family_provide
 import 'package:eyye24_app/features/notifications/domain/push_message.dart';
 import 'package:eyye24_app/features/notifications/presentation/providers/notification_providers.dart';
 import 'package:eyye24_app/features/notifications/presentation/providers/push_notification_controller.dart';
+import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/main.dart';
 
@@ -318,6 +319,103 @@ void main() {
       expect(app.sos.detailCalls, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  });
+
+  group('SOS update push tap (sos_resolved, sos_acknowledged)', () {
+    PushMessage update(String type, {String sosId = '501'}) => PushMessage(
+      messageId: 'fcm-$type-$sosId',
+      title: 'SOS update',
+      body: 'Body',
+      data: {
+        'type': type,
+        'sos_id': sosId,
+        'family_id': '12',
+        'notification_id': '9002',
+      },
+    );
+
+    testWidgets('the SOS screen is already open as active: a tapped '
+        'sos_resolved shows the resolved state, not the old one', (
+      tester,
+    ) async {
+      final app = _App(sosApi: true);
+      app.sos.details = sosTestAlert(familyId: '12', triggeredBy: '7');
+      await app.launch(tester);
+      await app.finishSplash(tester);
+      app.container
+          .read(goRouterProvider)
+          .push(RoutePaths.sosAlertFor('12', '501'));
+      await tester.pumpAndSettle();
+      expect(find.text('This SOS is active.'), findsOneWidget);
+
+      app.sos.details = sosTestAlert(
+        familyId: '12',
+        triggeredBy: '7',
+        status: SosStatus.resolved,
+      );
+      app.messaging.emitOpened(update('sos_resolved'));
+      await tester.pumpAndSettle();
+
+      expect(app.location, '/sos/alerts/12/501');
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('This SOS is active.'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final type in ['sos_resolved', 'sos_acknowledged']) {
+      testWidgets('$type, background: opens that alert over Home', (
+        tester,
+      ) async {
+        final app = _App(sosApi: true);
+        app.sos.details = sosTestAlert(familyId: '12');
+        await app.launch(tester);
+        await app.finishSplash(tester);
+        app.container.read(goRouterProvider).go(RoutePaths.map);
+        await tester.pumpAndSettle();
+
+        app.messaging.emitOpened(update(type));
+        await tester.pumpAndSettle();
+
+        expect(app.location, '/sos/alerts/12/501');
+        expect(app.sos.detailCalls, ['501']);
+        app.container.read(goRouterProvider).pop();
+        await tester.pumpAndSettle();
+        expect(app.location, RoutePaths.home);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('$type, terminated: opens that alert once Splash has '
+          'restored the session', (tester) async {
+        final app = _App(sosApi: true)..messaging.initialMessage = update(type);
+        app.sos.details = sosTestAlert(familyId: '12');
+        await app.launch(tester);
+        await tester.pump();
+        expect(app.sos.detailCalls, isEmpty);
+
+        await app.finishSplash(tester);
+
+        expect(app.location, '/sos/alerts/12/501');
+        expect(app.sos.detailCalls, ['501']);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('$type with a bad sos_id: Home, no alert loaded', (
+        tester,
+      ) async {
+        final app = _App(sosApi: true);
+        await app.launch(tester);
+        await app.finishSplash(tester);
+        app.container.read(goRouterProvider).go(RoutePaths.map);
+        await tester.pumpAndSettle();
+
+        app.messaging.emitOpened(update(type, sosId: 'abc'));
+        await tester.pumpAndSettle();
+
+        expect(app.location, RoutePaths.home);
+        expect(app.sos.detailCalls, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
   });
 
   testWidgets('flag off (default): a valid SOS push opens Home and loads no '

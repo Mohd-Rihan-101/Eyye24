@@ -710,6 +710,44 @@ void main() {
       );
     });
 
+    for (final (type, category) in [
+      ('sos_resolved', AppNotificationCategory.sosResolved),
+      ('sos_acknowledged', AppNotificationCategory.sosAcknowledged),
+    ]) {
+      test('$type uses the general channel, keeps its ids for the tap and is '
+          'listed as an SOS update', () async {
+        final h = _Harness();
+        await h.start();
+        await h.signIn();
+
+        h.messaging.emitForeground(
+          PushMessage(
+            messageId: 'm-$type',
+            title: 'SOS update',
+            body: 'Body',
+            data: {
+              'type': type,
+              'sos_id': '501',
+              'family_id': '12',
+              'notification_id': '9002',
+            },
+          ),
+        );
+        await pumpEventQueue();
+
+        final shown = h.local.shown.single;
+        expect(shown.channel, AppNotificationChannel.general);
+        final payload = NotificationPayload.tryDecode(shown.payload)!;
+        expect(payload.rawType, type);
+        expect(payload.data['sos_id'], '501');
+        expect(payload.data['family_id'], '12');
+        expect(
+          h.container.read(notificationCenterProvider).items.single.category,
+          category,
+        );
+      });
+    }
+
     test('family_invitation and unknown types still use the general '
         'channel', () async {
       final h = _Harness();

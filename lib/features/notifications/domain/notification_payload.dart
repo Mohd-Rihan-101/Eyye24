@@ -26,6 +26,17 @@ enum NotificationType {
   /// `location_recorded_at`. The coordinates are never displayed from the
   /// payload.
   safetyCheckMissed('safety_check_missed'),
+
+  /// An SOS in the user's Safe Circle was resolved (`SosNotifier`), to every
+  /// active member except the one who resolved it. Data: `sos_id`,
+  /// `family_id`, `notification_id`. An update, not an emergency: never an
+  /// alias of [sosAlert].
+  sosResolved('sos_resolved'),
+
+  /// To the member who raised an SOS, when another member acknowledged it
+  /// (`SosNotifier`). Same data as [sosResolved]. The SOS may still be
+  /// active.
+  sosAcknowledged('sos_acknowledged'),
   unknown('');
 
   const NotificationType(this.wireValue, {this.aliases = const {}});
