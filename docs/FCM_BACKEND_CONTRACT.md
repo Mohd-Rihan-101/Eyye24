@@ -428,12 +428,10 @@ inbox record **and an FCM push for every other active member**, with type
 Unresolved (needed before the SOS flag is turned on):
 1. ~~Push/inbox type mismatch~~ — fixed 2026-10-20: the app now treats
    `sos` (what the backend sends) as an SOS alert, and still accepts
-   `sos_alert` as an explicit alias. Remaining: (a) the backend's
-   `FcmService` sets no `android.notification.channel_id`, so while the app
-   is in the background/terminated the OS shows SOS pushes on the default
-   (`eyye24_general`) channel, with the normal sound — please send
-   `channel_id: "eyye24_sos_alerts_v2"` for `sos` (changed 2026-10-25 from
-   `eyye24_sos_alerts`, see 2.1); (b) tap routing to the alert screen
+   `sos_alert` as an explicit alias. (a) Channel: the backend source's
+   `FcmService` now sends `channel_id: "eyye24_sos_alerts_v2"` for `sos`
+   and `eyye24_general` for every other type (read 2026-12-24; not yet
+   verified on a device, see 2.1); (b) tap routing to the alert screen
    is done (see above).
 2. The real responses (a sample of each, plus `403` / `404` / `409` /
    `422`), and whether the routes are deployed.
@@ -492,11 +490,23 @@ All `data` values must be **strings** (FCM requirement).
 | --- | --- | --- |
 | `family_invitation` | `eyye24_general` | Pending Invitations over the Safe Circle tab; a valid `invitation_id` highlights that invitation |
 | `sos` (also accepted: `sos_alert`) | `eyye24_sos_alerts_v2` | Home; with `EYYE24_SOS_API` on and valid `family_id` + `sos_id`, that SOS alert over Home |
+| `sos_resolved` | `eyye24_general` | Same as `sos`: with the SOS API on and valid `family_id` + `sos_id`, that SOS alert over Home; otherwise Home |
+| `sos_acknowledged` | `eyye24_general` | Same as `sos_resolved` |
 | anything else | `eyye24_general` | Home |
 
 `sos` is the backend's type (`SosController`); its `data` carries
 `sos_id`, `family_id` and `notification_id`. `sos_alert` was this
 document's original name and remains accepted. Type matching is exact.
+
+`sos_resolved` goes to every active member except the one who resolved the
+SOS (so also to its sender, when someone else resolved it);
+`sos_acknowledged` goes to the sender, once per acknowledging member
+(`SosNotifier`). Both carry `sos_id`, `family_id`, `type` and
+`notification_id`, all strings, and no `recipient_user_id`. The app lists
+them under "Other notifications" as a non-urgent "SOS update": never an
+active SOS and no status check. In the inbox, a card with a missing or
+invalid id is marked read and stays on the list. App side fake-tested
+(2026-12-24); no such push has been received yet.
 
 `family_invitation` should carry `invitation_id` (string). The app opens
 Pending Invitations, which loads `GET /family-invitations` with the user's
@@ -566,7 +576,7 @@ field above and it is checked on a device.
 | Device list `GET /devices` (Lost Phone) | Implemented behind `--dart-define=EYYE24_DEVICE_LIST_API=true` (off by default, 2026-10-24) — see 1.1. Schema from one team-shared Postman response. Fake-tested, and **verified live once** (2026-10-24, Android emulator, flag on): two Android devices listed with status, version, last seen and "This device"; Ring/Track stayed disabled and were not tapped; no write request intentionally triggered (requests not visible in logs, so not independently verified). Open questions from that run in 1.1 |
 | `DELETE /devices/{id}` and device clean-up on `/auth/logout` | **Unverified** against the real backend (needs an approved logout test) |
 | Safety Check `POST /families/{id}/safety-check` | Data layer implemented behind `EYYE24_SAFETY_CHECK_API` (off), fake-HTTP tested, **not wired to UI, never called live** — see 1.5 |
-| SOS trigger / details / acknowledge / resolve | Data layer + UI (SOS screen, alert screen) behind `EYYE24_SOS_API` (off, 2026-10-20). Fake-tested only, **never called live** — see 1.7. Push type `sos` handled as SOS (2026-10-20, fake-tested; not yet seen from the real backend). Tapped SOS pushes open the alert screen (flag on, valid ids; fake-tested); backend sends no SOS `channel_id` |
+| SOS trigger / details / acknowledge / resolve | Data layer + UI (SOS screen, alert screen) behind `EYYE24_SOS_API` (off, 2026-10-20). Fake-tested only, **never called live** — see 1.7. Push type `sos` handled as SOS (2026-10-20, fake-tested; not yet seen from the real backend). Tapped SOS pushes open the alert screen (flag on, valid ids; fake-tested); the backend source now sends the SOS `channel_id` (read 2026-12-24, not verified on a device) |
 | Backend sends pushes | Not started (backend) |
 | End-to-end delivery verified on a device | Android emulator only, using FCM HTTP v1 sent by hand. Not yet: a physical Android device, backend-sent messages, iOS. Note: Firebase Console test messages did not carry custom `data` in our tests — use HTTP v1 for data-bearing tests |
 | iOS | Not set up — see `docs/FCM_IOS_SETUP.md` |

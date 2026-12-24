@@ -313,6 +313,18 @@ void main() {
         ),
         isFalse,
       );
+      for (final type in ['sos_resolved', 'sos_acknowledged']) {
+        expect(
+          await showDataOnlySosFallback(
+            PushMessage(
+              data: {'type': type, 'sos_id': '24', 'family_id': '29'},
+            ),
+            local,
+          ),
+          isFalse,
+          reason: type,
+        );
+      }
       expect(await showDataOnlySosFallback(_dataOnlySos(), local), isTrue);
       expect(local.shown, hasLength(1));
     });

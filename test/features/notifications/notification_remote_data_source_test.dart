@@ -274,6 +274,26 @@ void main() {
       );
     });
 
+    test('SOS updates get their own, non-urgent category and keep their '
+        'ids', () {
+      for (final (type, category) in [
+        ('sos_resolved', AppNotificationCategory.sosResolved),
+        ('sos_acknowledged', AppNotificationCategory.sosAcknowledged),
+      ]) {
+        final parsed = parseServerNotification(
+          item({
+            'type': type,
+            'data': {'sos_id': '501', 'family_id': '12'},
+          }),
+        );
+        expect(parsed.category, category);
+        expect(parsed.category.label, 'SOS update');
+        expect(parsed.category.isUrgent, isFalse);
+        expect(parsed.payload?.data['sos_id'], '501');
+        expect(parsed.payload?.data['family_id'], '12');
+      }
+    });
+
     test('a data.type cannot override the item type', () {
       final parsed = parseServerNotification(
         item({

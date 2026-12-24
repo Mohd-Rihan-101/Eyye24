@@ -43,6 +43,31 @@ void main() {
       expect(NotificationType.sosAlert.wireValue, 'sos');
     });
 
+    test('sos_resolved and sos_acknowledged are their own types, matched '
+        'exactly, never an SOS alert', () {
+      expect(
+        NotificationType.fromWire('sos_resolved'),
+        NotificationType.sosResolved,
+      );
+      expect(
+        NotificationType.fromWire('sos_acknowledged'),
+        NotificationType.sosAcknowledged,
+      );
+      for (final near in [
+        'SOS_RESOLVED',
+        'sos_resolved ',
+        'sos_resolve',
+        'sos_acknowledge',
+        'sos_ack',
+      ]) {
+        expect(
+          NotificationType.fromWire(near),
+          NotificationType.unknown,
+          reason: near,
+        );
+      }
+    });
+
     test('an unrecognised future type is unknown, with the raw type kept', () {
       final payload = NotificationPayload.fromData({'type': 'geofence_exit'});
 
@@ -174,6 +199,24 @@ void main() {
         pushed: null,
       ));
     });
+
+    for (final type in ['sos_resolved', 'sos_acknowledged']) {
+      test('$type opens that alert over Home; flag off or bad ids: Home '
+          'only', () {
+        final data = {...backendSos, 'type': type};
+        const homeOnly = (route: RoutePaths.home, pushed: null);
+        expect(destinationFor(data), (
+          route: RoutePaths.home,
+          pushed: '/sos/alerts/12/501',
+        ));
+        expect(destinationFor(data, sosApi: false), homeOnly);
+        expect(destinationFor({'type': type}), homeOnly);
+        for (final bad in ['', '0', '-1', ' 12', 'abc', '12/../../auth']) {
+          expect(destinationFor({...data, 'sos_id': bad}), homeOnly);
+          expect(destinationFor({...data, 'family_id': bad}), homeOnly);
+        }
+      });
+    }
 
     test('a missing sos_id or family_id falls back to Home only', () {
       for (final data in <Map<String, dynamic>>[
