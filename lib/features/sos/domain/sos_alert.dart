@@ -77,8 +77,8 @@ class SosAlert {
     if (message != null && message is! String) {
       throw const FormatException('sos.message');
     }
-    final latitude = _coordinate(json['latitude'], 90, 'latitude');
-    final longitude = _coordinate(json['longitude'], 180, 'longitude');
+    final latitude = parseSosCoordinate(json['latitude'], 90, 'latitude');
+    final longitude = parseSosCoordinate(json['longitude'], 180, 'longitude');
     if ((latitude == null) != (longitude == null)) {
       throw const FormatException('sos.latitude/longitude');
     }
@@ -95,19 +95,6 @@ class SosAlert {
       triggeredAt: parseSosTime(json['triggered_at'], 'triggered_at'),
       resolvedAt: parseSosTime(json['resolved_at'], 'resolved_at'),
     );
-  }
-
-  /// Decimal columns may come back as JSON strings, so a numeric string is
-  /// accepted; anything out of range is rejected.
-  static double? _coordinate(Object? value, double limit, String field) {
-    if (value == null) return null;
-    final parsed = value is num
-        ? value.toDouble()
-        : (value is String ? double.tryParse(value.trim()) : null);
-    if (parsed == null || !parsed.isFinite || parsed.abs() > limit) {
-      throw FormatException('sos.$field');
-    }
-    return parsed;
   }
 }
 
@@ -136,6 +123,19 @@ String parseSosId(Object? value, String field) {
   if (value is int && value > 0) return '$value';
   if (value is String && value.trim().isNotEmpty) return value.trim();
   throw FormatException('sos.$field');
+}
+
+/// An optional coordinate. Decimal columns may come back as JSON strings, so
+/// a numeric string is accepted; anything out of range is rejected.
+double? parseSosCoordinate(Object? value, double limit, String field) {
+  if (value == null) return null;
+  final parsed = value is num
+      ? value.toDouble()
+      : (value is String ? double.tryParse(value.trim()) : null);
+  if (parsed == null || !parsed.isFinite || parsed.abs() > limit) {
+    throw FormatException('sos.$field');
+  }
+  return parsed;
 }
 
 /// An optional timestamp. The contract says all dates are UTC, so one sent

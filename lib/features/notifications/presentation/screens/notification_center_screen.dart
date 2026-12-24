@@ -174,7 +174,21 @@ class _NotificationCenterScreenState
       );
     }
 
-    return AppScaffold(title: 'Notifications', body: body);
+    return AppScaffold(
+      title: 'Notifications',
+      // Navigation only: nothing is requested until the screen opens.
+      actions: ref.watch(sosApiEnabledProvider)
+          ? [
+              IconButton(
+                key: const ValueKey('notifications-active-sos'),
+                tooltip: 'Active SOS',
+                icon: const Icon(Icons.crisis_alert_rounded),
+                onPressed: () => context.push(RoutePaths.sosActive),
+              ),
+            ]
+          : null,
+      body: body,
+    );
   }
 }
 

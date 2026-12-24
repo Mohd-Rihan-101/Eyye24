@@ -78,6 +78,20 @@ String _location(ProviderContainer container) => container
     .matchedLocation;
 
 void main() {
+  testWidgets('the top bar action opens Active SOS through the real router', (
+    tester,
+  ) async {
+    final container = await _openNotificationCenter(
+      tester,
+      sos: FakeSosRemoteDataSource(),
+    );
+    await tester.tap(find.byTooltip('Active SOS'));
+    await tester.pumpAndSettle();
+    expect(_location(container), RoutePaths.sosActive);
+    expect(find.text('No active SOS in your circles'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'a family_invitation card opens Pending Invitations and is marked read',
     (tester) async {
