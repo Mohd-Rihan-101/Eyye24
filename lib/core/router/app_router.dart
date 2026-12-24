@@ -54,6 +54,7 @@ import '../../features/settings/presentation/screens/notification_settings_scree
 import '../../features/settings/presentation/screens/permissions_screen.dart';
 import '../../features/settings/presentation/screens/privacy_security_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/sos/presentation/screens/active_sos_screen.dart';
 import '../../features/sos/presentation/screens/sos_alert_screen.dart';
 import '../../features/sos/presentation/screens/sos_live_screen.dart';
 import '../../features/special_ring/presentation/screens/special_ring_screen.dart';
@@ -326,6 +327,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.sos,
         builder: (context, state) => const SosRouteScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.sosActive,
+        builder: (context, state) => const ActiveSosScreen(),
       ),
       GoRoute(
         path: RoutePaths.sosAlert,

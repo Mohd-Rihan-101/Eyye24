@@ -119,6 +119,10 @@ abstract final class RoutePaths {
   /// `EYYE24_SOS_API` is on.
   static const String sos = '/sos';
 
+  /// The active SOS alerts of all the user's Safe Circles, opened from the
+  /// Notification Center when the SOS API is on.
+  static const String sosActive = '/sos/active';
+
   /// One SOS alert (details / acknowledge / resolve). Only reachable when
   /// `EYYE24_SOS_API` is on.
   static const String sosAlert = '/sos/alerts/:familyId/:sosId';

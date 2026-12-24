@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:eyye24_app/features/sos/data/sos_remote_data_source.dart';
+import 'package:eyye24_app/features/sos/domain/active_sos_alert.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 
 /// The signed-in test user (`testAuthUserComplete`) has id 1.
@@ -42,6 +45,22 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   final Map<String, Object> detailsErrorById = {};
   Object? acknowledgeError;
   Object? resolveError;
+
+  /// What `listActive` answers; [activeError] wins when set.
+  List<ActiveSosAlert> active = const [];
+  Object? activeError;
+
+  /// When set, `listActive` waits for it before answering.
+  Completer<void>? activeGate;
+  int activeCalls = 0;
+
+  @override
+  Future<List<ActiveSosAlert>> listActive() async {
+    activeCalls++;
+    await activeGate?.future;
+    if (activeError != null) throw activeError!;
+    return active;
+  }
 
   /// What [details] becomes once a resolve succeeds, as on the server.
   SosAlert? detailsAfterResolve;

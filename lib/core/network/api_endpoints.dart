@@ -121,6 +121,10 @@ abstract final class ApiEndpoints {
   // SOS (FCM-apis.txt APIs 10, 14-16; PROPOSED contract, behind
   // `EYYE24_SOS_API`).
 
+  /// `GET`: the active SOS alerts of every Safe Circle the user is an active
+  /// member of (newest first, at most 50).
+  static const String activeSos = '/sos/active';
+
   /// `POST` JSON `{message?, latitude?, longitude?}`: raise an SOS alert.
   static String familySos(String familyId) =>
       '$families/${Uri.encodeComponent(familyId)}/sos';

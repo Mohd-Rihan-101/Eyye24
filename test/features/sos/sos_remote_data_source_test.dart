@@ -123,6 +123,7 @@ Future<Object?> _errorOf(Future<Object?> Function() call) async {
 /// One call per endpoint, for the checks every endpoint shares.
 final _calls = <String, Future<Object?> Function(SosRemoteDataSource)>{
   'trigger': (s) => s.trigger(familyId: '12'),
+  'list active': (s) => s.listActive(),
   'details': (s) => s.fetchDetails(familyId: '12', sosId: '501'),
   'acknowledge': (s) => s.acknowledge(familyId: '12', sosId: '501'),
   'resolve': (s) => s.resolve(familyId: '12', sosId: '501'),
@@ -433,6 +434,71 @@ void main() {
     });
   });
 
+  group('GET /sos/active (fake HTTP)', () {
+    Map<String, Object?> item([Map<String, Object?> overrides = const {}]) => {
+      'sos_id': 501,
+      'family_id': 12,
+      'family_name': 'Test Circle',
+      'triggered_by': 10,
+      'triggered_by_name': 'Test Sender',
+      'raised_by_me': false,
+      'message': 'Need help',
+      'latitude': '28.4595000',
+      'longitude': '77.0266000',
+      'triggered_at': '2026-10-18T10:20:00.000000Z',
+      'acknowledged_by_me': true,
+      'ack_count': 2,
+      ...overrides,
+    };
+
+    test('uses GET with the Bearer token and keeps the server order', () async {
+      final s = _setUp(
+        (_) => _json(200, {
+          'success': true,
+          'data': [item(), item({'sos_id': 400, 'family_id': 13})],
+        }),
+      );
+      final alerts = await s.source.listActive();
+
+      final request = s.adapter.requests.single;
+      expect(request.method, 'GET');
+      expect(request.uri.toString(), 'https://eyye24.com/api/v1/sos/active');
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      expect(s.adapter.bodies, isEmpty);
+      expect([for (final a in alerts) a.sosId], ['501', '400']);
+      expect(alerts.first.latitude, 28.4595);
+    });
+
+    test('an empty array is an empty list', () async {
+      final s = _setUp((_) => _json(200, {'success': true, 'data': <Object>[]}));
+      expect(await s.source.listActive(), isEmpty);
+    });
+
+    test('one entry without a valid SOS or circle id fails the call, it is '
+        'never skipped', () async {
+      for (final bad in <Object?>[
+        item({'sos_id': null}),
+        item({'sos_id': 0}),
+        item({'family_id': null}),
+        item({'family_id': ' '}),
+        'not an object',
+        null,
+      ]) {
+        final s = _setUp(
+          (_) => _json(200, {
+            'success': true,
+            'data': [item(), bad],
+          }),
+        );
+        expect(
+          await _errorOf(s.source.listActive),
+          isA<ServerException>(),
+          reason: '$bad',
+        );
+      }
+    });
+  });
+
   group('every SOS endpoint (fake HTTP)', () {
     test('a missing data block, success:false or a non-JSON body is an '
         'error', () async {
@@ -496,10 +562,11 @@ void main() {
       }
     });
 
-    test('a connection failure: the POSTs are sent once, the GET gets the '
+    test('a connection failure: the POSTs are sent once, the GETs get the '
         'shared client\'s single connection retry', () async {
       for (final call in _calls.entries) {
-        final expected = call.key == 'details' ? 2 : 1;
+        final isGet = call.key == 'details' || call.key == 'list active';
+        final expected = isGet ? 2 : 1;
         final adapter = _RecordingAdapter(
           (options) => throw DioException.connectionError(
             requestOptions: options,
