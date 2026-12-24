@@ -6,6 +6,7 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../location/domain/location_access.dart';
 import '../../../location/presentation/providers/location_providers.dart';
 import '../../data/sos_location_reader.dart';
+import '../../data/sos_location_remote_data_source.dart';
 import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_mode.dart';
 
@@ -42,6 +43,14 @@ final sosRemoteDataSourceProvider = Provider<SosRemoteDataSource?>((ref) {
   if (!ref.watch(sosApiEnabledProvider)) return null;
   return SosRemoteDataSourceImpl(ref.watch(authApiClientProvider));
 });
+
+/// Reads the live location of an active SOS, over the same client. Null
+/// while the SOS API is not used.
+final sosLocationRemoteDataSourceProvider =
+    Provider<SosLocationRemoteDataSource?>((ref) {
+      if (!ref.watch(sosApiEnabledProvider)) return null;
+      return SosLocationRemoteDataSourceImpl(ref.watch(authApiClientProvider));
+    });
 
 /// The current time, for the location freshness check. Overridable in tests.
 final sosClockProvider = Provider<DateTime Function()>(

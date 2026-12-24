@@ -282,6 +282,9 @@ class SosAlertController extends Notifier<SosAlertState> {
   Object _session = Object();
 
   static const _unavailable = 'SOS alerts are not available in this build.';
+  static const _accessLost =
+      'This SOS alert is no longer available to you. You may no longer be a '
+      'member of this Safe Circle.';
 
   @override
   SosAlertState build() {
@@ -315,6 +318,12 @@ class SosAlertController extends Notifier<SosAlertState> {
       if (_isStale(session)) return;
       if (isOwnSosGone(e)) {
         ref.read(ownActiveSosProvider.notifier).reportGone(key);
+        if (state.alert != null) {
+          // Shown until now, e.g. the user was removed from the circle
+          // meanwhile: the alert and its location must not stay on screen.
+          state = const SosAlertState(loadError: _accessLost);
+          return;
+        }
       }
       state = state.copyWith(
         isLoading: false,

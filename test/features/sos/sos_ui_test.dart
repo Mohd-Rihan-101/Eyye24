@@ -39,6 +39,9 @@ Widget _app(String initial) => ProviderScope(
     recordApiCalls(api),
     sosApiEnabledProvider.overrideWithValue(true),
     sosRemoteDataSourceProvider.overrideWithValue(sos),
+    sosLocationRemoteDataSourceProvider.overrideWithValue(
+      FakeSosLocationRemoteDataSource(),
+    ),
   ],
   child: MaterialApp.router(
     theme: AppTheme.light,

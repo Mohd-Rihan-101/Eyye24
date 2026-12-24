@@ -141,6 +141,16 @@ abstract final class ApiEndpoints {
   static String familySosResolve(String familyId, String sosId) =>
       '${familySosAlert(familyId, sosId)}/resolve';
 
+  /// `GET` `?page=`: the positions the sender's phone sent for an SOS alert,
+  /// oldest first, 100 per page.
+  static String familySosLocations(String familyId, String sosId) =>
+      '${familySosAlert(familyId, sosId)}/locations';
+
+  /// `GET`: when the last position of an SOS alert was recorded, and whether
+  /// the alert is still active.
+  static String familySosTrackingStatus(String familyId, String sosId) =>
+      '${familySosAlert(familyId, sosId)}/tracking-status';
+
   // Push devices (FCM-apis.txt, "already working"). Only the paths are
   // documented — the request/response bodies are not, see
   // docs/FCM_BACKEND_CONTRACT.md.

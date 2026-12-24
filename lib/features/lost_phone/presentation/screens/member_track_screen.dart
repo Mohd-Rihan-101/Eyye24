@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show Factory;
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -17,11 +14,10 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../family_contact/domain/family_contact.dart';
 import '../../../family_contact/presentation/providers/family_contact_list_provider.dart'
     show isContactsConnectionError;
-import '../../../location/domain/member_location.dart';
 import '../../../location/presentation/providers/location_providers.dart';
-import '../../../location/presentation/providers/location_tracking_controller.dart';
 import '../../../location/presentation/utils/location_freshness.dart';
 import '../../../location/presentation/utils/location_time.dart';
+import '../../../location/presentation/widgets/live_location_map.dart';
 import '../../../location/presentation/widgets/member_marker.dart';
 import '../providers/member_track_controller.dart';
 
@@ -232,7 +228,21 @@ class _MemberTrackScreenState extends ConsumerState<MemberTrackScreen> {
         ),
         const SizedBox(height: 12),
       ],
-      _MemberMap(contact: contact, location: location, dimmed: outdated),
+      LiveLocationMap(
+        key: const ValueKey('member-track-map'),
+        latitude: location.latitude!,
+        longitude: location.longitude!,
+        accuracy: location.accuracy,
+        title: contact.name,
+        style: MemberMarkerStyle(
+          label: initialsOf(contact.name),
+          color: memberColor(contact.userId ?? '', isYou: false),
+          isYou: false,
+          selected: true,
+        ),
+        dimmed: outdated,
+        height: memberTrackMapHeight(MediaQuery.sizeOf(context).height),
+      ),
       const SizedBox(height: 12),
       AppCard(
         radius: 20,
@@ -309,199 +319,10 @@ class _MemberHeader extends StatelessWidget {
   );
 }
 
-/// The member's single pin on Google Maps, following their position on
-/// each refresh. Without a Maps key in this build, a plain panel instead.
-class _MemberMap extends ConsumerStatefulWidget {
-  const _MemberMap({
-    required this.contact,
-    required this.location,
-    required this.dimmed,
-  });
-
-  final FamilyContact contact;
-  final MemberLocation location;
-  final bool dimmed;
-
-  @override
-  ConsumerState<_MemberMap> createState() => _MemberMapState();
-}
-
-class _MemberMapState extends ConsumerState<_MemberMap> {
-  static const _zoom = 16.0;
-
-  final _markers = MemberMarkerFactory();
-  GoogleMapController? _map;
-  bool _drawing = false;
-
-  LatLng get _point =>
-      LatLng(widget.location.latitude!, widget.location.longitude!);
-
-  MemberMarkerStyle get _style => MemberMarkerStyle(
-    label: initialsOf(widget.contact.name),
-    color: memberColor(widget.contact.userId ?? '', isYou: false),
-    isYou: false,
-    selected: true,
-  );
-
-  // The camera starts on the member (initialCameraPosition) and otherwise
-  // moves only when the user taps Re-center: a refresh moves the pin but
-  // never the camera, so looking around or zooming is not undone.
-  void _recenter() {
-    unawaited(
-      _map?.animateCamera(
-        CameraUpdate.newCameraPosition(
-          CameraPosition(target: _point, zoom: _zoom),
-        ),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _map?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final hasKey = ref.watch(mapsApiKeyConfiguredProvider);
-    final child = switch (hasKey) {
-      AsyncData(value: true) => _googleMap(context),
-      AsyncData() || AsyncError() => _NoMap(location: widget.location),
-      _ => const AppLoader(),
-    };
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: SizedBox(
-        key: const ValueKey('member-track-map'),
-        height: memberTrackMapHeight(MediaQuery.sizeOf(context).height),
-        child: child,
-      ),
-    );
-  }
-
-  Widget _googleMap(BuildContext context) {
-    final style = _style;
-    final icon = _markers.cached(style);
-    if (icon == null && !_drawing) {
-      _drawing = true;
-      final ratio = MediaQuery.devicePixelRatioOf(context);
-      _markers
-          .build(style, devicePixelRatio: ratio)
-          .then(
-            (_) {
-              if (mounted) setState(() => _drawing = false);
-            },
-            onError: (Object _) {
-              if (mounted) setState(() => _drawing = false);
-            },
-          );
-    }
-    final accuracy = widget.location.accuracy;
-    // The same read as the Map tab; no permission is requested here.
-    final locationGranted = ref.watch(
-      locationTrackingControllerProvider.select((s) => s.access.isGranted),
-    );
-    return Stack(
-      children: [
-        GoogleMap(
-          // The map sits in the screen's scrolling list: without this the
-          // list wins every drag and the map ignores pans and pinches.
-          gestureRecognizers: {
-            Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-          },
-          initialCameraPosition: CameraPosition(target: _point, zoom: _zoom),
-          markers: {
-            Marker(
-              markerId: const MarkerId('member'),
-              position: _point,
-              icon: icon ?? BitmapDescriptor.defaultMarker,
-              alpha: widget.dimmed ? 0.6 : 1,
-              infoWindow: InfoWindow(title: widget.contact.name),
-            ),
-          },
-          circles: {
-            if (accuracy != null)
-              Circle(
-                circleId: const CircleId('member-accuracy'),
-                center: _point,
-                radius: accuracy,
-                strokeWidth: 1,
-                strokeColor: style.color.withValues(alpha: 0.7),
-                fillColor: style.color.withValues(alpha: 0.12),
-              ),
-          },
-          scrollGesturesEnabled: true,
-          zoomGesturesEnabled: true,
-          rotateGesturesEnabled: true,
-          tiltGesturesEnabled: true,
-          zoomControlsEnabled: true,
-          myLocationEnabled: locationGranted,
-          myLocationButtonEnabled: locationGranted,
-          mapToolbarEnabled: false,
-          compassEnabled: true,
-          onMapCreated: (controller) => _map = controller,
-        ),
-        Positioned(
-          left: 12,
-          bottom: 36,
-          child: FloatingActionButton.small(
-            heroTag: null,
-            tooltip: 'Re-center',
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.navy,
-            onPressed: _recenter,
-            child: const Icon(Icons.center_focus_strong_rounded),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// The Track map's height: about half the screen, at least 280 so it is
 /// usable on small phones, and at most 560 on tall ones.
 double memberTrackMapHeight(double screenHeight) =>
     (screenHeight * 0.5).clamp(280.0, 560.0);
-
-/// No Google Maps key in this build: the position as text, never a fake map.
-class _NoMap extends StatelessWidget {
-  const _NoMap({required this.location});
-
-  final MemberLocation location;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: AppColors.surfaceAlt,
-    child: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.map_outlined,
-              size: 40,
-              color: AppColors.textSecondary,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '${location.latitude!.toStringAsFixed(5)}, '
-              '${location.longitude!.toStringAsFixed(5)}',
-              style: AppTextStyles.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'The map is not set up in this build.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
 
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.icon, required this.text, this.iconColor});
