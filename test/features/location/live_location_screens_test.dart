@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/core/utils/maps_launcher.dart';
 import 'package:eyye24_app/features/family/domain/family_group.dart';
 import 'package:eyye24_app/features/family/domain/family_member.dart';
 import 'package:eyye24_app/features/location/domain/location_access.dart';
@@ -29,6 +31,7 @@ Widget _app(
   FakeDeviceLocationService? device,
   FakeFamilyRemoteDataSource? family,
   LocationTrackingState? tracking,
+  List<Uri>? opened,
 }) {
   final families =
       family ??
@@ -66,6 +69,10 @@ Widget _app(
         clock: () => _now,
       ),
       localStoreProvider.overrideWithValue(FakeLocalStore()),
+      mapsLauncherProvider.overrideWithValue((uri) async {
+        opened?.add(uri);
+        return true;
+      }),
       if (tracking != null)
         locationTrackingControllerProvider.overrideWith(
           () => _FixedTracking(tracking),
@@ -94,7 +101,179 @@ final _liveTracking = LocationTrackingState(
   lastUploadAt: _now.subtract(const Duration(minutes: 1)),
 );
 
+const _refused = UnauthorizedException('Forbidden', statusCode: 403);
+
+/// Location endpoints that can be made to refuse, as when sharing is off.
+class _RefusingRemote extends FakeLocationRemoteDataSource {
+  _RefusingRemote({super.familyLocations});
+
+  Object? familyError;
+  Object? memberError;
+  Object? memberStatusError;
+
+  @override
+  Future<List<MemberLocation>> fetchFamilyLocations(String familyId) async {
+    if (familyError case final error?) throw error;
+    return super.fetchFamilyLocations(familyId);
+  }
+
+  @override
+  Future<MemberLocation?> fetchMemberLocation({
+    required String familyId,
+    required String userId,
+  }) async {
+    if (memberError case final error?) throw error;
+    return super.fetchMemberLocation(familyId: familyId, userId: userId);
+  }
+
+  @override
+  Future<LocationTrackingStatus> fetchMemberTrackingStatus({
+    required String familyId,
+    required String userId,
+  }) async {
+    if (memberStatusError case final error?) throw error;
+    return super.fetchMemberTrackingStatus(familyId: familyId, userId: userId);
+  }
+}
+
+/// The user and one other member (Ravi, last seen [age] ago) on the map;
+/// Meera has no location.
+_RefusingRemote _twoOnTheMap(Duration age) {
+  final mine = MemberLocation(
+    userId: '1',
+    latitude: 28.5,
+    longitude: 77.2,
+    recordedAt: _now,
+  );
+  return _RefusingRemote(
+    familyLocations: {
+      '12': [
+        mine,
+        MemberLocation(
+          userId: '2',
+          latitude: 28.4089,
+          longitude: 77.3178,
+          recordedAt: _now.subtract(age),
+        ),
+      ],
+    },
+  )..myLocation = mine;
+}
+
 void main() {
+  group('Map: Directions', () {
+    Future<List<Uri>> pump(WidgetTester tester, _RefusingRemote remote) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = <Uri>[];
+      await tester.pumpWidget(
+        _app(const FamilyMapScreen(), remote: remote, opened: opened),
+      );
+      await tester.pumpAndSettle();
+      return opened;
+    }
+
+    testWidgets('on another member only, not on "You" or a member without a '
+        'location; the tap does not select the card', (tester) async {
+      final opened = await pump(
+        tester,
+        _twoOnTheMap(const Duration(minutes: 4)),
+      );
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('Meera Verma'), findsOneWidget);
+      expect(find.text('Directions'), findsOneWidget);
+      expect(find.text('Last seen 4 min ago'), findsOneWidget);
+
+      await tester.tap(find.text('Directions'));
+      await tester.pumpAndSettle();
+      expect(opened, [directionsUri(28.4089, 77.3178)]);
+      expect(find.byTooltip('Close details'), findsNothing);
+    });
+
+    testWidgets('a selected member has them in the panel, "You" never', (
+      tester,
+    ) async {
+      final opened = await pump(
+        tester,
+        _twoOnTheMap(const Duration(minutes: 4)),
+      );
+      await tester.tap(find.text('Ravi Verma · Brother'));
+      await tester.pumpAndSettle();
+      expect(find.text('Directions'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Directions')).dy,
+        lessThan(tester.getTopLeft(find.text('Family members')).dy),
+      );
+      await tester.tap(find.text('Directions'));
+      await tester.pump();
+      expect(opened, [directionsUri(28.4089, 77.3178)]);
+
+      await tester.tap(find.text('You').last);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close details'), findsOneWidget);
+      // Only Ravi's, back on the card below the panel.
+      expect(find.text('Directions'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Directions')).dy,
+        greaterThan(tester.getTopLeft(find.text('Family members')).dy),
+      );
+    });
+
+    testWidgets('an old position: they may have moved, said once', (
+      tester,
+    ) async {
+      await pump(tester, _twoOnTheMap(const Duration(minutes: 30)));
+      expect(
+        find.text('Last seen 30 min ago. They may have moved since.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Last seen'), findsOneWidget);
+    });
+
+    testWidgets('sharing turned off (403) for the selected member: gone', (
+      tester,
+    ) async {
+      for (final member in [true, false]) {
+        final remote = _twoOnTheMap(const Duration(minutes: 4));
+        await pump(tester, remote);
+        await tester.tap(find.text('Ravi Verma · Brother'));
+        await tester.pumpAndSettle();
+        expect(find.text('Directions'), findsOneWidget);
+
+        if (member) {
+          remote.memberError = _refused;
+        } else {
+          remote.memberStatusError = _refused;
+        }
+        await tester.tap(find.byTooltip('Refresh locations'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Close details'), findsOneWidget);
+        expect(find.text('Directions'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('circle access lost (403): gone; only offline: kept', (
+      tester,
+    ) async {
+      final remote = _twoOnTheMap(const Duration(minutes: 4));
+      await pump(tester, remote);
+
+      remote.familyError = const NetworkException('offline');
+      await tester.tap(find.byTooltip('Refresh locations'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('refreshing failed'), findsOneWidget);
+      expect(find.text('Directions'), findsOneWidget);
+
+      remote.familyError = _refused;
+      await tester.tap(find.byTooltip('Refresh locations'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ravi Verma · Brother'), findsOneWidget);
+      expect(find.text('Directions'), findsNothing);
+    });
+  });
+
   testWidgets('Map: lists members the backend returned, with name, '
       'last-updated time and accuracy; members without a location are listed '
       'separately; nothing is invented', (tester) async {

@@ -81,6 +81,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
   - refreshes every 20 s while visible and in the foreground, and on resume;
   - member detail loads `.../members/{userId}/location` and `.../tracking-status`.
 - Freshness (`location_freshness.dart`): under 1 min "Just updated"; up to 10 min "Updated N min ago"; older, or server `is_stale`, shows "Location may be outdated".
+- **Directions** (`DirectionsAction`, `maps_launcher.dart`): on every other member's card, or in the detail panel of the selected one, never on "You". Opens Google Maps driving directions to the last known position (`https://www.google.com/maps/dir/?api=1&destination=lat,lng&travelmode=driving`) through `url_launcher`, only on tap; no origin and nothing sent to our server. The age is always shown ("Last seen 8 min ago"), with "They may have moved since." when outdated. The server sets `is_stale` after 5 minutes. Hidden without valid coordinates and after a 403, even while the last position is still on screen.
 - If the Maps key is missing (checked through the native channel), a notice is shown instead of a map, because the SDK would crash.
 - With `EYYE24_LOCATION_API=false`: a demo schematic map (demo mode) or a placeholder.
 - **Needs verification:** iOS. No Maps key setup exists for iOS, and `hasMapsApiKey` always returns false there because the channel is Android-only, so iOS would show the notice.
@@ -95,6 +96,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 ## 8–9. SOS — API integrated behind flag / partially implemented
 - With `EYYE24_SOS_API=true`, `SosLiveScreen` runs compose → review → 3 s cancelable countdown → send. It sends `POST /families/{id}/sos {message?}` and handles a "may have been sent" state.
 - `SosAlertScreen` covers details, acknowledge (anyone except the raiser) and resolve (the raiser, owner or admin), and reloads on 409. A push tap opens the alert.
+- `SosAlertScreen` offers **Directions** to where the SOS was raised, labelled as such and never as the sender's current position: only while the alert is active, has a location and was raised by someone else. The Active SOS list keeps "View on map". Live SOS positions are on the unmerged branch `feature/sos-live-location`; when it merges, its "Open in Google Maps" should become `DirectionsAction` with the newest position.
 - **Live-verified once [D: README, 2026-10-24]:** trigger 201, details 200, ack 200, resolve 200.
 - **Gap:** `send()` never passes latitude/longitude, although the data source supports them **[V]**. SOS location APIs 5–7 (upload, trail, status) are not implemented **[D: SOS_API_INTEGRATION_AUDIT.md]**.
 - With the flag off (the default), `/sos` is the local demo (`SosScreen`, `SosDemoController`, categories) and sends nothing.
@@ -114,7 +116,8 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 
 ## 13. Lost Phone — Partially implemented
 - With `EYYE24_DEVICE_LIST_API=true`: `GET /devices`, read-only, marks "This device". It was live-verified once on the emulator [D].
-- Ring and Track buttons are disabled. No ring/locate API exists. With the flag off, the screen shows sample devices.
+- **Track** (`MemberTrackScreen`): one Safe Circle member's live location on a map, with **Directions** to the position shown (see §5). None when sharing is off or there is no location.
+- The Ring button is disabled. No ring API exists. With the flag off, the screen shows sample devices.
 
 ## 14. Special Ring — UI only
 - `devicesProvider` is a fixed sample list, commented "SAMPLE DATA". No device API exists.

@@ -13,6 +13,8 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
+import '../../../location/presentation/providers/location_providers.dart';
+import '../../../location/presentation/widgets/directions_action.dart';
 import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_alert.dart';
@@ -100,6 +102,8 @@ class _AlertDetails extends ConsumerWidget {
     final showAcknowledge = canAcknowledge && !state.acknowledged;
     final triggeredAt = alert.triggeredAt;
     final resolvedAt = alert.resolvedAt;
+    // Only while help is needed, and never to the user's own SOS.
+    final showDirections = alert.isActive && !raisedByMe && alert.hasLocation;
 
     final actions = [
       if (showAcknowledge)
@@ -186,6 +190,10 @@ class _AlertDetails extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (showDirections) ...[
+                  const SizedBox(height: 16),
+                  _StartDirections(alert: alert),
+                ],
               ],
             ),
           ),
@@ -211,6 +219,31 @@ class _AlertDetails extends ConsumerWidget {
     );
     if (note == null) return; // Cancelled.
     await controller.resolve(note: note.trim().isEmpty ? null : note);
+  }
+}
+
+/// Directions to where the SOS was raised: the only position the alert has,
+/// so it is never presented as where the sender is now.
+class _StartDirections extends ConsumerWidget {
+  const _StartDirections({required this.alert});
+
+  final SosAlert alert;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps the age true while the screen stays open.
+    ref.watch(locationTickerProvider);
+    final now = ref.watch(locationClockProvider)();
+    final at = alert.triggeredAt;
+    return DirectionsAction(
+      latitude: alert.latitude,
+      longitude: alert.longitude,
+      age: [
+        'Where the SOS was raised',
+        if (at != null) formatNotificationTime(at.toLocal(), now: now),
+      ].join(', '),
+      mayHaveMoved: true,
+    );
   }
 }
 

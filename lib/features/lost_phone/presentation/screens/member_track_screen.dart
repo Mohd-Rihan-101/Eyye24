@@ -22,6 +22,7 @@ import '../../../location/presentation/providers/location_providers.dart';
 import '../../../location/presentation/providers/location_tracking_controller.dart';
 import '../../../location/presentation/utils/location_freshness.dart';
 import '../../../location/presentation/utils/location_time.dart';
+import '../../../location/presentation/widgets/directions_action.dart';
 import '../../../location/presentation/widgets/member_marker.dart';
 import '../providers/member_track_controller.dart';
 
@@ -233,6 +234,12 @@ class _MemberTrackScreenState extends ConsumerState<MemberTrackScreen> {
         const SizedBox(height: 12),
       ],
       _MemberMap(contact: contact, location: location, dimmed: outdated),
+      const SizedBox(height: 12),
+      DirectionsAction.toMember(
+        location: location,
+        freshness: freshness,
+        now: now,
+      ),
       const SizedBox(height: 12),
       AppCard(
         radius: 20,
