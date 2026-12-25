@@ -9,6 +9,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/core/utils/maps_launcher.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/family_contact/domain/contact_phone.dart';
 import 'package:eyye24_app/features/family_contact/domain/family_contact.dart';
@@ -25,6 +26,7 @@ import 'member_track_test_doubles.dart';
 final _now = DateTime.utc(2026, 12, 22, 10);
 
 late FakeMemberLocationRemote remote;
+late List<Uri> opened;
 
 FamilyContact _contact({
   String? userId = '11',
@@ -56,6 +58,10 @@ List<Override> _overrides() => [
   locationRemoteDataSourceProvider.overrideWithValue(remote),
   mapsApiKeyConfiguredProvider.overrideWith((ref) async => false),
   locationClockProvider.overrideWithValue(() => _now),
+  mapsLauncherProvider.overrideWithValue((uri) async {
+    opened.add(uri);
+    return true;
+  }),
 ];
 
 /// The Track screen on its own.
@@ -133,7 +139,54 @@ const _toForeground = [
 ];
 
 void main() {
-  setUp(() => remote = FakeMemberLocationRemote());
+  setUp(() {
+    remote = FakeMemberLocationRemote();
+    opened = [];
+  });
+
+  testWidgets('Directions to the shown position, with its age', (tester) async {
+    remote.locations['10'] = _at(const Duration(minutes: 2));
+    await _pump(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Last seen 2 min ago'), findsOneWidget);
+    await tester.ensureVisible(find.text('Directions'));
+    await tester.tap(find.text('Directions'));
+    await tester.pump();
+    expect(opened, [directionsUri(28.6139, 77.209)]);
+  });
+
+  testWidgets("Directions to an old position, or one the server's status "
+      'calls stale: they may have moved', (tester) async {
+    remote.locations['10'] = _at(const Duration(minutes: 8));
+    remote.statuses['10'] = const LocationTrackingStatus(isStale: true);
+    await _pump(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Last seen 8 min ago. They may have moved since.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('no Directions without a location, with sharing off, or once '
+      'sharing is turned off', (tester) async {
+    remote.locations['10'] = null;
+    await _pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('No location yet'), findsOneWidget);
+    expect(find.text('Directions'), findsNothing);
+
+    remote.locations['10'] = _at(const Duration(minutes: 1));
+    await tester.tap(find.byTooltip('Refresh location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Directions'), findsOneWidget);
+
+    remote.locations.clear();
+    await tester.tap(find.byTooltip('Refresh location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Location sharing is off'), findsOneWidget);
+    expect(find.text('Directions'), findsNothing);
+  });
 
   testWidgets('loading, then the live location with its details', (
     tester,
@@ -298,6 +351,10 @@ void main() {
   testWidgets('a failed refresh keeps the last location, with Retry', (
     tester,
   ) async {
+    // Tall enough for the details below the map, the notice and Directions.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     remote.locations['10'] = _at(const Duration(minutes: 1));
     await _pump(tester);
     await tester.pumpAndSettle();

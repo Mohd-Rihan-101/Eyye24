@@ -250,6 +250,9 @@ class _AlertDetails extends ConsumerWidget {
                 SosLiveLocationSection(
                   alert: alert,
                   live: live,
+                  // Only while help is needed, and never to the user's own
+                  // SOS.
+                  showDirections: alert.isActive && !raisedByMe,
                   onRetry: onRetryLocation,
                 ),
                 SosDetailsCard(

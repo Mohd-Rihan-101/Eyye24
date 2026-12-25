@@ -9,12 +9,12 @@ import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/core/utils/maps_launcher.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/family/domain/family_group.dart';
 import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 import 'package:eyye24_app/features/sos/domain/sos_live_location.dart';
-import 'package:eyye24_app/features/sos/presentation/providers/active_sos_list_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/widgets/sos_live_location_section.dart';
@@ -105,7 +105,7 @@ Future<GoRouter> _open(
         sosLocationRemoteDataSourceProvider.overrideWithValue(remote),
         mapsApiKeyConfiguredProvider.overrideWith((ref) async => false),
         locationClockProvider.overrideWithValue(() => now),
-        sosMapLauncherProvider.overrideWithValue((uri) async {
+        mapsLauncherProvider.overrideWithValue((uri) async {
           maps.add(uri);
           return mapOpens;
         }),
@@ -174,7 +174,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('sos-map-start')), findsNothing);
-    expect(find.text('Open in Google Maps'), findsNothing);
+    expect(find.text('Directions'), findsNothing);
   });
 
   testWidgets('loading, then the live position with its age', (tester) async {
@@ -466,19 +466,81 @@ void main() {
     expect(remote.statusCalls, 2);
   });
 
-  testWidgets('"Open in Google Maps" uses the newest position; a failure '
-      'says so', (tester) async {
-    remote.points = [_point(28.5, Duration.zero)];
+  testWidgets('Directions: one button, to the newest position with its age; '
+      'a failure says so', (tester) async {
+    remote.points = [_point(28.5, const Duration(minutes: 1))];
     await _open(tester);
-    await tester.tap(find.text('Open in Google Maps'));
+    expect(find.text('Last seen 1 min ago'), findsOneWidget);
+    expect(find.textContaining('Where the SOS was raised'), findsNothing);
+    expect(find.text('Open in Google Maps'), findsNothing);
+    await tester.tap(find.text('Directions'));
     await tester.pump();
-    expect(maps, [sosMapUri(28.5, 77.2)]);
+    expect(maps, [directionsUri(28.5, 77.2)]);
     expect(find.textContaining('Could not open the map'), findsNothing);
 
     mapOpens = false;
-    await tester.tap(find.text('Open in Google Maps'));
+    await tester.tap(find.text('Directions'));
     await tester.pump();
     expect(find.text('Could not open the map on this phone.'), findsOneWidget);
+  });
+
+  testWidgets('Directions: the starting position, also while the first live '
+      'one is loading, then the live one', (tester) async {
+    const start =
+        'Where the SOS was raised, 1 hr ago. They may have moved '
+        'since.';
+    remote.gate = Completer<void>();
+    await _open(tester, settle: false);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text(start), findsOneWidget);
+
+    remote.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(start), findsOneWidget);
+    await tester.tap(find.text('Directions'));
+
+    remote.points = [_point(28.5, Duration.zero)];
+    await _poll(tester);
+    expect(find.text(start), findsNothing);
+    expect(find.text('Last seen just now'), findsOneWidget);
+    await tester.tap(find.text('Directions'));
+    await tester.pump();
+    expect(maps, [directionsUri(28.4, 77.1), directionsUri(28.5, 77.2)]);
+  });
+
+  testWidgets('Directions to an outdated live position: they may have '
+      'moved', (tester) async {
+    remote
+      ..isStale = true
+      ..points = [_point(28.5, const Duration(minutes: 7))];
+    await _open(tester);
+    expect(
+      find.text('Last seen 7 min ago. They may have moved since.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Directions go once the SOS is resolved, the last position '
+      'stays', (tester) async {
+    remote.points = [_point(28.5, Duration.zero)];
+    await _open(tester);
+    expect(find.text('Directions'), findsOneWidget);
+
+    sos.details = _alert(status: SosStatus.resolved);
+    remote.error = _forbidden;
+    await _poll(tester);
+    expect(find.text('Last known location'), findsOneWidget);
+    expect(find.text('Directions'), findsNothing);
+  });
+
+  testWidgets('no Directions to my own SOS, with a live position', (
+    tester,
+  ) async {
+    sos.details = _alert(triggeredBy: sosTestMe);
+    remote.points = [_point(28.5, Duration.zero)];
+    await _open(tester);
+    expect(find.text('Live location'), findsOneWidget);
+    expect(find.text('Directions'), findsNothing);
   });
 
   test('map height: 40% of the screen, at least 220, at most 440', () {

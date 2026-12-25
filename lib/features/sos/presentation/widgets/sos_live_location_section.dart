@@ -8,10 +8,12 @@ import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../location/presentation/providers/location_providers.dart';
 import '../../../location/presentation/utils/location_time.dart';
+import '../../../location/presentation/widgets/directions_action.dart';
 import '../../../location/presentation/widgets/live_location_map.dart';
 import '../../../location/presentation/widgets/member_marker.dart';
+import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../domain/sos_alert.dart';
-import '../providers/active_sos_list_controller.dart';
+import '../../domain/sos_live_location.dart';
 import '../providers/sos_live_location_controller.dart';
 
 /// A position older than this is "may be outdated": the server's own limit
@@ -32,11 +34,16 @@ class SosLiveLocationSection extends ConsumerWidget {
     super.key,
     required this.alert,
     required this.live,
+    required this.showDirections,
     required this.onRetry,
   });
 
   final SosAlert alert;
   final SosLiveLocationState live;
+
+  /// Offer Directions: to the live position once there is one, until then
+  /// to where the SOS was raised (labelled as such, also while loading).
+  final bool showDirections;
   final VoidCallback onRetry;
 
   @override
@@ -111,8 +118,6 @@ class SosLiveLocationSection extends ConsumerWidget {
           ],
           if (location != null)
             ..._map(
-              context,
-              ref,
               // A new key when the first live position arrives, so the map
               // opens there instead of staying on the starting point.
               key: const ValueKey('sos-map-live'),
@@ -130,8 +135,6 @@ class SosLiveLocationSection extends ConsumerWidget {
             )
           else if (alert.hasLocation)
             ..._map(
-              context,
-              ref,
               key: const ValueKey('sos-map-start'),
               label: 'Where the SOS started',
               latitude: alert.latitude!,
@@ -140,14 +143,43 @@ class SosLiveLocationSection extends ConsumerWidget {
               height: height,
             ),
         ],
+        if (showDirections && (location != null || alert.hasLocation)) ...[
+          const SizedBox(height: 12),
+          _directions(location, now, stale: stale),
+        ],
         const SizedBox(height: 16),
       ],
     );
   }
 
-  List<Widget> _map(
-    BuildContext context,
-    WidgetRef ref, {
+  /// One button, for the position on the map above it. The starting
+  /// position is never presented as where the sender is now.
+  Widget _directions(
+    SosLocationPoint? location,
+    DateTime now, {
+    required bool stale,
+  }) {
+    if (location != null) {
+      return DirectionsAction(
+        latitude: location.latitude,
+        longitude: location.longitude,
+        age: 'Last seen ${formatUpdatedAgo(location.recordedAt, now: now)}',
+        mayHaveMoved: stale,
+      );
+    }
+    final at = alert.triggeredAt;
+    return DirectionsAction(
+      latitude: alert.latitude,
+      longitude: alert.longitude,
+      age: [
+        'Where the SOS was raised',
+        if (at != null) formatNotificationTime(at.toLocal(), now: now),
+      ].join(', '),
+      mayHaveMoved: true,
+    );
+  }
+
+  List<Widget> _map({
     required Key key,
     required String label,
     required double latitude,
@@ -178,30 +210,5 @@ class SosLiveLocationSection extends ConsumerWidget {
       dimmed: dimmed,
       height: height,
     ),
-    Align(
-      alignment: Alignment.centerRight,
-      child: TextButton.icon(
-        onPressed: () => _openMaps(context, ref, latitude, longitude),
-        icon: const Icon(Icons.open_in_new_rounded, size: 18),
-        label: const Text('Open in Google Maps'),
-      ),
-    ),
   ];
-
-  Future<void> _openMaps(
-    BuildContext context,
-    WidgetRef ref,
-    double latitude,
-    double longitude,
-  ) async {
-    final opened = await ref.read(sosMapLauncherProvider)(
-      sosMapUri(latitude, longitude),
-    );
-    if (opened || !context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('Could not open the map on this phone.')),
-      );
-  }
 }

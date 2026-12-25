@@ -17,6 +17,7 @@ import '../../../family_contact/presentation/providers/family_contact_list_provi
 import '../../../location/presentation/providers/location_providers.dart';
 import '../../../location/presentation/utils/location_freshness.dart';
 import '../../../location/presentation/utils/location_time.dart';
+import '../../../location/presentation/widgets/directions_action.dart';
 import '../../../location/presentation/widgets/live_location_map.dart';
 import '../../../location/presentation/widgets/member_marker.dart';
 import '../providers/member_track_controller.dart';
@@ -242,6 +243,12 @@ class _MemberTrackScreenState extends ConsumerState<MemberTrackScreen> {
         ),
         dimmed: outdated,
         height: memberTrackMapHeight(MediaQuery.sizeOf(context).height),
+      ),
+      const SizedBox(height: 12),
+      DirectionsAction.toMember(
+        location: location,
+        freshness: freshness,
+        now: now,
       ),
       const SizedBox(height: 12),
       AppCard(
