@@ -1,8 +1,7 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/exceptions.dart';
+import '../../../../core/utils/maps_launcher.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../domain/active_sos_alert.dart';
 import '../../domain/sos_backend_contract.dart';
@@ -98,17 +97,8 @@ Uri sosMapUri(double latitude, double longitude) => Uri.parse(
   '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}',
 );
 
-/// Opens a map link in another app; false when nothing could open it. As
-/// for calls, `canLaunchUrl` is not used (it needs manifest entries).
-/// Overridden in tests.
+/// Opens a map link in another app; false when nothing could open it (see
+/// [mapsLauncherProvider]). Overridden in tests.
 final sosMapLauncherProvider = Provider<Future<bool> Function(Uri uri)>(
-  (ref) => (uri) async {
-    try {
-      return await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  },
+  (ref) => ref.watch(mapsLauncherProvider),
 );

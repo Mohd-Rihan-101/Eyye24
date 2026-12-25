@@ -7,7 +7,9 @@ import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/router/route_paths.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
+import 'package:eyye24_app/core/utils/maps_launcher.dart';
 import 'package:eyye24_app/features/family/domain/family_group.dart';
+import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
@@ -23,6 +25,8 @@ import 'sos_test_doubles.dart';
 late FakeFamilyRemoteDataSource families;
 late FakeSosRemoteDataSource sos;
 late RecordingInterceptor api;
+late List<Uri> opened;
+late bool mapOpens;
 
 const _longName =
     'The Extended Khan-Rodriguez Family Safe Circle For Weekend Trips '
@@ -39,6 +43,13 @@ Widget _app(String initial) => ProviderScope(
     recordApiCalls(api),
     sosApiEnabledProvider.overrideWithValue(true),
     sosRemoteDataSourceProvider.overrideWithValue(sos),
+    locationClockProvider.overrideWithValue(
+      () => DateTime.utc(2026, 10, 20, 9, 8),
+    ),
+    mapsLauncherProvider.overrideWithValue((uri) async {
+      opened.add(uri);
+      return mapOpens;
+    }),
   ],
   child: MaterialApp.router(
     theme: AppTheme.light,
@@ -95,6 +106,8 @@ void main() {
     ]);
     sos = FakeSosRemoteDataSource();
     api = RecordingInterceptor();
+    opened = [];
+    mapOpens = true;
   });
 
   tearDown(() => expect(api.requests, isEmpty));
@@ -167,6 +180,70 @@ void main() {
       });
     }
   });
+  group('Directions to where the SOS was raised', () {
+    SosAlert located({
+      String triggeredBy = '7',
+      SosStatus status = SosStatus.active,
+    }) => SosAlert(
+      sosId: '501',
+      familyId: '10',
+      triggeredBy: triggeredBy,
+      status: status,
+      latitude: 28.4595,
+      longitude: 77.0266,
+      triggeredAt: DateTime.utc(2026, 10, 20, 9),
+    );
+
+    testWidgets('active, from another member: labelled as the starting '
+        'position, never as current; a failure says so', (tester) async {
+      sos.details = located();
+      await _openAlert(tester);
+      expect(
+        find.text(
+          'Where the SOS was raised, 8 min ago. They may have moved since.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Directions'));
+      await tester.pump();
+      expect(opened, [directionsUri(28.4595, 77.0266)]);
+      expect(find.byType(SnackBar), findsNothing);
+
+      mapOpens = false;
+      await tester.tap(find.text('Directions'));
+      await tester.pump();
+      expect(
+        find.text('Could not open the map on this phone.'),
+        findsOneWidget,
+      );
+    });
+
+    for (final (label, alert) in [
+      ('no location', sosTestAlert(triggeredBy: '7')),
+      ('raised by me', located(triggeredBy: sosTestMe)),
+      ('resolved', located(status: SosStatus.resolved)),
+    ]) {
+      testWidgets('$label: none', (tester) async {
+        sos.details = alert;
+        await _openAlert(tester);
+        expect(find.text('LOCATION'), findsOneWidget);
+        expect(find.text('Directions'), findsNothing);
+      });
+    }
+
+    testWidgets('fits a small screen with large text', (tester) async {
+      sos.details = located();
+      await _openAlert(tester, size: const Size(320, 640), scale: 1.6);
+      await tester.scrollUntilVisible(
+        find.text('Directions'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Directions'), findsOneWidget);
+    });
+  });
+
   group('alert screen states', () {
     testWidgets('active, raised by another member: Acknowledge with an '
         'explanation; ordinary member cannot resolve', (tester) async {
