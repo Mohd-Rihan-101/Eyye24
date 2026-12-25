@@ -15,6 +15,7 @@ import '../../data/connectivity_signal.dart';
 import '../../data/device_location_service.dart';
 import '../../data/location_queue_store.dart';
 import '../../data/location_remote_data_source.dart';
+import '../../data/shared_device_location_service.dart';
 import '../../domain/location_tracking_status.dart';
 import '../../domain/member_location.dart';
 import '../../domain/upload_policy.dart';
@@ -30,8 +31,9 @@ final locationApiEnabledProvider = Provider<bool>(
   (ref) => AppConfig.locationApiEnabled,
 );
 
+/// Shared: every feature that watches positions listens to one GPS stream.
 final deviceLocationServiceProvider = Provider<DeviceLocationService>(
-  (ref) => const GeolocatorLocationService(),
+  (ref) => SharedDeviceLocationService(const GeolocatorLocationService()),
 );
 
 final deviceInfoProvider = Provider<DeviceInfo>(

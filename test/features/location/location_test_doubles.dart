@@ -10,6 +10,7 @@ import 'package:eyye24_app/features/location/data/device_info_channel.dart';
 import 'package:eyye24_app/features/location/data/device_location_service.dart';
 import 'package:eyye24_app/features/location/data/location_queue_store.dart';
 import 'package:eyye24_app/features/location/data/location_remote_data_source.dart';
+import 'package:eyye24_app/features/location/data/shared_device_location_service.dart';
 import 'package:eyye24_app/features/location/domain/location_access.dart';
 import 'package:eyye24_app/features/location/domain/queued_location_event.dart';
 import 'package:eyye24_app/features/location/domain/location_sharing_settings.dart';
@@ -518,11 +519,17 @@ class FixedRandom implements Random {
   int nextInt(int max) => 0;
 }
 
+/// Puts the app's [SharedDeviceLocationService] in front of the fake device
+/// in [liveLocationOverrides]. Off by default; set by the test file that
+/// runs the tracking cases through it.
+bool shareFakeDeviceStream = false;
+
 /// Overrides for live location against fakes: no plugin, channel, HTTP or
 /// database.
 List<Override> liveLocationOverrides({
   required FakeLocationRemoteDataSource remote,
   FakeDeviceLocationService? device,
+  SharedDeviceLocationService? sharedDevice,
   FakeDeviceInfo? info,
   bool deviceRegistered = true,
   DateTime Function()? clock,
@@ -543,7 +550,10 @@ List<Override> liveLocationOverrides({
   locationApiEnabledProvider.overrideWithValue(true),
   locationRemoteDataSourceProvider.overrideWithValue(remote),
   deviceLocationServiceProvider.overrideWithValue(
-    device ?? FakeDeviceLocationService(),
+    sharedDevice ??
+        (shareFakeDeviceStream
+            ? SharedDeviceLocationService(device ?? FakeDeviceLocationService())
+            : device ?? FakeDeviceLocationService()),
   ),
   deviceInfoProvider.overrideWithValue(info ?? FakeDeviceInfo()),
   ensureDeviceRegisteredProvider.overrideWithValue(
