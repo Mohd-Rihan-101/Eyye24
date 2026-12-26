@@ -43,6 +43,10 @@ Widget _app(String initial) => ProviderScope(
     recordApiCalls(api),
     sosApiEnabledProvider.overrideWithValue(true),
     sosRemoteDataSourceProvider.overrideWithValue(sos),
+    sosLocationRemoteDataSourceProvider.overrideWithValue(
+      FakeSosLocationRemoteDataSource(),
+    ),
+    mapsApiKeyConfiguredProvider.overrideWith((ref) async => false),
     locationClockProvider.overrideWithValue(
       () => DateTime.utc(2026, 10, 20, 9, 8),
     ),
@@ -226,7 +230,7 @@ void main() {
       testWidgets('$label: none', (tester) async {
         sos.details = alert;
         await _openAlert(tester);
-        expect(find.text('LOCATION'), findsOneWidget);
+        expect(find.text('LOCATION WHEN RAISED'), findsOneWidget);
         expect(find.text('Directions'), findsNothing);
       });
     }

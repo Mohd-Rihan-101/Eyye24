@@ -16,7 +16,6 @@ import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
 import '../../../family/presentation/providers/family_state.dart';
 import '../../../location/domain/location_access.dart';
-import '../../../location/presentation/providers/location_providers.dart';
 import '../../data/sos_location_reader.dart';
 import '../../domain/sos_backend_contract.dart';
 import '../../domain/sos_mode.dart';
@@ -24,6 +23,7 @@ import '../../domain/sos_targets.dart';
 import '../providers/sos_api_providers.dart';
 import '../providers/sos_live_controllers.dart';
 import '../widgets/sos_layout.dart';
+import '../widgets/sos_sharing_card.dart';
 import 'sos_screen.dart';
 
 /// Seconds between the Home tap and the send: the only protection against
@@ -647,6 +647,15 @@ class _SosLiveScreenState extends ConsumerState<SosLiveScreen> {
                 'nobody else is in ${skipped.length == 1 ? 'it' : 'them'} yet.',
           ),
         ],
+        SosSentSharingNotice(
+          alerts: [
+            for (final r in sent)
+              (
+                familyId: r.result.alert!.familyId,
+                sosId: r.result.alert!.sosId,
+              ),
+          ],
+        ),
         const SizedBox(height: 12),
         _LocationResult(sent: sent),
       ],
@@ -783,32 +792,37 @@ class _CircleResults extends StatelessWidget {
 }
 
 /// Whether the sent alert carried the location, and — when it did not
-/// because location is off — a small way to allow it for next time. Only
-/// after the send; nothing ever prompts before it.
-class _LocationResult extends ConsumerWidget {
+/// because location is off — a small way to allow it, so the active SOS can
+/// share where the sender is now. Only after the send; nothing ever prompts
+/// before it.
+class _LocationResult extends ConsumerStatefulWidget {
   const _LocationResult({required this.sent});
 
   final List<SosCircleResult> sent;
 
-  Future<void> _fix(WidgetRef ref, LocationAccessStatus status) async {
-    final service = ref.read(deviceLocationServiceProvider);
-    switch (status) {
-      case LocationAccessStatus.denied:
-        await service.requestAccess();
-      case LocationAccessStatus.deniedForever:
-        await service.openAppSettings();
-      case LocationAccessStatus.serviceDisabled:
-        await service.openLocationSettings();
-      case LocationAccessStatus.granted:
-      case LocationAccessStatus.settingsBlocked:
-      case LocationAccessStatus.unavailable:
-        return;
+  @override
+  ConsumerState<_LocationResult> createState() => _LocationResultState();
+}
+
+class _LocationResultState extends ConsumerState<_LocationResult> {
+  /// See [SosSharingCard]: only the prompt itself says "never".
+  bool _promptBlocked = false;
+
+  Future<void> _fix(LocationAccessStatus status) async {
+    final access = await fixSosLocation(ref, status);
+    if (!mounted) return;
+    if (access != null) {
+      setState(
+        () =>
+            _promptBlocked = access.status == LocationAccessStatus.deniedForever,
+      );
     }
     ref.invalidate(sosLocationAccessProvider);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final sent = widget.sent;
     final withLocation = sent.where((r) => r.result.locationIncluded).length;
     final reason = sent
         .map((r) => r.result.locationMissingReason)
@@ -832,15 +846,13 @@ class _LocationResult extends ConsumerWidget {
               'time.',
       };
     }
-    final access = ref.watch(sosLocationAccessProvider).value?.status;
+    final reported = ref.watch(sosLocationAccessProvider).value?.status;
+    final access = reported == LocationAccessStatus.denied && _promptBlocked
+        ? LocationAccessStatus.deniedForever
+        : reported;
     final action = withLocation == sent.length
         ? null
-        : switch (access) {
-            LocationAccessStatus.denied => 'Allow Location',
-            LocationAccessStatus.deniedForever => 'Open Settings',
-            LocationAccessStatus.serviceDisabled => 'Turn On Location',
-            _ => null,
-          };
+        : sosLocationFixLabel(access);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -858,7 +870,11 @@ class _LocationResult extends ConsumerWidget {
         if (action != null) ...[
           const SizedBox(height: 8),
           Text(
-            'Allow location so your next alert can include it.',
+            sent.length == 1
+                ? 'Allow location so your Safe Circle can see where you are '
+                      'now.'
+                : 'Allow location so your Safe Circles can see where you '
+                      'are now.',
             style: AppTextStyles.bodySmall,
           ),
           const SizedBox(height: 8),
@@ -866,7 +882,7 @@ class _LocationResult extends ConsumerWidget {
             key: const ValueKey('sos-allow-location'),
             label: action,
             variant: AppButtonVariant.outlined,
-            onPressed: () => _fix(ref, access!),
+            onPressed: () => _fix(access!),
           ),
         ],
       ],

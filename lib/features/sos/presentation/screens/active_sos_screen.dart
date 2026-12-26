@@ -71,17 +71,9 @@ class _ActiveSosScreenState extends ConsumerState<ActiveSosScreen> {
     await ref.read(activeSosListProvider.notifier).refresh();
   }
 
-  Future<void> _openMap(ActiveSosAlert alert) async {
-    final opened = await ref.read(sosMapLauncherProvider)(
-      sosMapUri(alert.latitude!, alert.longitude!),
-    );
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('Could not open the map on this phone.')),
-      );
-  }
+  /// The alert screen, which also shows the sender on a live map.
+  void _open(ActiveSosAlert alert) =>
+      context.push(RoutePaths.sosAlertFor(alert.familyId, alert.sosId));
 
   @override
   Widget build(BuildContext context) {
@@ -149,10 +141,8 @@ class _ActiveSosScreenState extends ConsumerState<ActiveSosScreen> {
               padding: const EdgeInsets.only(bottom: 10),
               child: _AlertCard(
                 alert: alert,
-                onTap: () => context.push(
-                  RoutePaths.sosAlertFor(alert.familyId, alert.sosId),
-                ),
-                onViewMap: () => _openMap(alert),
+                onTap: () => _open(alert),
+                onViewMap: () => _open(alert),
               ),
             ),
       ],

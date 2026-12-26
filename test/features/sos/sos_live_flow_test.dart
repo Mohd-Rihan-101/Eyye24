@@ -42,6 +42,9 @@ Widget _app({
     recordApiCalls(api),
     sosApiEnabledProvider.overrideWithValue(flag),
     if (fakeRemote) sosRemoteDataSourceProvider.overrideWithValue(flag ? sos : null),
+    sosLocationRemoteDataSourceProvider.overrideWithValue(
+      FakeSosLocationRemoteDataSource(),
+    ),
     // No platform location plugin in tests: granted, but no fix.
     deviceLocationServiceProvider.overrideWithValue(FakeDeviceLocationService()),
   ],

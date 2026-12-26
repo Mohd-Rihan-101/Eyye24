@@ -134,6 +134,9 @@ List<Override> _overrides({
   ownSosClockProvider.overrideWithValue(() => _clock),
   sosApiEnabledProvider.overrideWithValue(true),
   sosRemoteDataSourceProvider.overrideWithValue(remote ?? sos),
+  sosLocationRemoteDataSourceProvider.overrideWithValue(
+    FakeSosLocationRemoteDataSource(),
+  ),
   notificationHistoryRemoteDataSourceProvider.overrideWithValue(
     FakeNotificationHistoryRemoteDataSource(inbox),
   ),

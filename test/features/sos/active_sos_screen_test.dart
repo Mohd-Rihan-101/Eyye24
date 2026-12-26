@@ -23,7 +23,6 @@ import 'sos_test_doubles.dart';
 
 late FakeSosRemoteDataSource sos;
 late List<Uri> maps;
-late bool mapOpens;
 
 ActiveSosAlert _alert({
   String sosId = '501',
@@ -89,7 +88,7 @@ Future<GoRouter> _pump(
         sosRemoteDataSourceProvider.overrideWithValue(apiOn ? sos : null),
         sosMapLauncherProvider.overrideWithValue((uri) async {
           maps.add(uri);
-          return mapOpens;
+          return true;
         }),
       ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
@@ -119,7 +118,6 @@ void main() {
   setUp(() {
     sos = FakeSosRemoteDataSource();
     maps = [];
-    mapOpens = true;
   });
 
   testWidgets('loading, then the rows in the server order', (tester) async {
@@ -209,8 +207,10 @@ void main() {
     expect(find.text('No active SOS in your circles'), findsOneWidget);
   });
 
-  testWidgets('"View on map" only with coordinates; opens Google Maps and '
-      'not the alert', (tester) async {
+  // CHANGED 2026-12-24 (live SOS location): it used to open a fixed Google
+  // Maps pin; the alert screen now has the live map and its own link.
+  testWidgets('"View on map" only with coordinates; opens the alert with '
+      'its live map, not another app', (tester) async {
     sos.active = [
       _alert(),
       _alert(sosId: '502', located: false),
@@ -221,18 +221,8 @@ void main() {
 
     await tester.tap(find.text('View on map'));
     await tester.pumpAndSettle();
-    expect(maps, [sosMapUri(28.4595, 77.0266)]);
-    expect(find.byType(ActiveSosScreen), findsOneWidget);
-    expect(find.textContaining('Could not open the map'), findsNothing);
-  });
-
-  testWidgets('no app for the map: a short message', (tester) async {
-    mapOpens = false;
-    sos.active = [_alert()];
-    await _pump(tester);
-    await tester.tap(find.text('View on map'));
-    await tester.pump();
-    expect(find.text('Could not open the map on this phone.'), findsOneWidget);
+    expect(find.text('ALERT 12/501'), findsOneWidget);
+    expect(maps, isEmpty);
   });
 
   testWidgets('a row opens its SOS alert; paused while covered, refreshed on '

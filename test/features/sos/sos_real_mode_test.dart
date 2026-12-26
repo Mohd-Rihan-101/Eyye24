@@ -74,6 +74,9 @@ Widget _app({
     sosRemoteDataSourceProvider.overrideWith(
       (ref) => ref.watch(sosApiEnabledProvider) ? sos : null,
     ),
+    sosLocationRemoteDataSourceProvider.overrideWithValue(
+      FakeSosLocationRemoteDataSource(),
+    ),
     deviceLocationServiceProvider.overrideWithValue(location),
     sosClockProvider.overrideWithValue(() => _now),
     allowMockLocationsProvider.overrideWithValue(false),

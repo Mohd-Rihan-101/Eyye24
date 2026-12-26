@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,13 +15,19 @@ import '../../../../core/widgets/app_scaffold.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../family/domain/family_group.dart';
 import '../../../family/presentation/providers/family_controller.dart';
-import '../../../location/presentation/providers/location_providers.dart';
-import '../../../location/presentation/widgets/directions_action.dart';
 import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_alert.dart';
 import '../providers/sos_live_controllers.dart';
+import '../providers/sos_live_location_controller.dart';
+import '../providers/sos_location_upload_controller.dart';
 import '../widgets/sos_layout.dart';
+import '../widgets/sos_live_location_section.dart';
+import '../widgets/sos_sharing_card.dart';
+
+/// How often the sender's location is re-fetched while the alert is active,
+/// this screen is visible and the app is in the foreground.
+const sosLocationRefreshInterval = Duration(seconds: 20);
 
 /// One real SOS alert: `GET /families/{id}/sos/{sos}`, plus Acknowledge
 /// (other members) and Resolve.
@@ -30,7 +38,12 @@ import '../widgets/sos_layout.dart';
 /// as returned. Also opened by a tapped SOS push or Notification Center
 /// card that carries valid `family_id` / `sos_id`
 /// (`resolveNotificationDestination`).
-class SosAlertScreen extends ConsumerWidget {
+///
+/// While the alert is active it also shows where the sender is
+/// ([sosLiveLocationProvider]), refreshed like Lost Phone's Track screen:
+/// only in the foreground and while visible, at once on return, and never
+/// after the alert is resolved or the screen is closed.
+class SosAlertScreen extends ConsumerStatefulWidget {
   const SosAlertScreen({
     super.key,
     required this.familyId,
@@ -40,11 +53,95 @@ class SosAlertScreen extends ConsumerWidget {
   final String familyId;
   final String sosId;
 
-  SosAlertKey get _key => (familyId: familyId, sosId: sosId);
+  @override
+  ConsumerState<SosAlertScreen> createState() => _SosAlertScreenState();
+}
+
+class _SosAlertScreenState extends ConsumerState<SosAlertScreen> {
+  late final Timer _timer;
+  late final AppLifecycleListener _lifecycle;
+  late ProviderSubscription<bool> _active;
+  bool _foreground = true;
+  bool _visible = true;
+
+  SosAlertKey get _key => (familyId: widget.familyId, sosId: widget.sosId);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        final foreground = state == AppLifecycleState.resumed;
+        if (foreground && !_foreground && _visible) _refreshLocation();
+        _foreground = foreground;
+      },
+    );
+    _timer = Timer.periodic(sosLocationRefreshInterval, (_) {
+      if (_foreground && _visible) _refreshLocation();
+    });
+    _active = _listenActive();
+  }
+
+  @override
+  void didUpdateWidget(SosAlertScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.familyId == widget.familyId &&
+        oldWidget.sosId == widget.sosId) {
+      return;
+    }
+    _active.close();
+    _active = _listenActive();
+  }
+
+  @override
+  void dispose() {
+    _active.close();
+    _timer.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// The first location load, as soon as the alert is known to be active.
+  ProviderSubscription<bool> _listenActive() => ref.listenManual(
+    sosAlertProvider(_key).select((s) => s.alert?.isActive ?? false),
+    (_, active) {
+      if (!active) return;
+      Future.microtask(() {
+        _refreshLocation();
+        // Opening the sender's own alert starts a new sharing window if the
+        // last one ended. Does nothing for any other alert.
+        if (mounted) {
+          ref.read(sosLocationUploadProvider.notifier).alertOpened(_key);
+        }
+      });
+    },
+    fireImmediately: true,
+  );
+
+  /// Does nothing unless the alert is active.
+  void _refreshLocation() {
+    if (!mounted) return;
+    unawaited(ref.read(sosLiveLocationProvider(_key).notifier).refresh());
+  }
+
+  /// Pull to refresh: the alert, then (if still active) the location.
+  Future<void> _refreshAll() async {
+    await ref.read(sosAlertProvider(_key).notifier).load();
+    if (!mounted) return;
+    await ref.read(sosLiveLocationProvider(_key).notifier).refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Covered by another route: pause; shown again: refresh at once.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible && !_visible) Future.microtask(_refreshLocation);
+    _visible = visible;
+
     final state = ref.watch(sosAlertProvider(_key));
+    // Watched here, not in the scrolling list, so the last known position
+    // is kept for as long as this screen is open.
+    final live = ref.watch(sosLiveLocationProvider(_key));
     final controller = ref.read(sosAlertProvider(_key).notifier);
     final alert = state.alert;
 
@@ -57,7 +154,14 @@ class SosAlertScreen extends ConsumerWidget {
         onRetry: controller.load,
       );
     } else {
-      body = _AlertDetails(alert: alert, state: state, controller: controller);
+      body = _AlertDetails(
+        alert: alert,
+        state: state,
+        controller: controller,
+        live: live,
+        onRefresh: _refreshAll,
+        onRetryLocation: _refreshLocation,
+      );
     }
     // Back is always allowed and lands on Home, where an unresolved own SOS
     // stays as a banner. Normally Home is underneath; if this screen is the
@@ -78,11 +182,17 @@ class _AlertDetails extends ConsumerWidget {
     required this.alert,
     required this.state,
     required this.controller,
+    required this.live,
+    required this.onRefresh,
+    required this.onRetryLocation,
   });
 
   final SosAlert alert;
   final SosAlertState state;
   final SosAlertController controller;
+  final SosLiveLocationState live;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onRetryLocation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -102,8 +212,6 @@ class _AlertDetails extends ConsumerWidget {
     final showAcknowledge = canAcknowledge && !state.acknowledged;
     final triggeredAt = alert.triggeredAt;
     final resolvedAt = alert.resolvedAt;
-    // Only while help is needed, and never to the user's own SOS.
-    final showDirections = alert.isActive && !raisedByMe && alert.hasLocation;
 
     final actions = [
       if (showAcknowledge)
@@ -127,7 +235,7 @@ class _AlertDetails extends ConsumerWidget {
       children: [
         Expanded(
           child: RefreshIndicator(
-            onRefresh: controller.load,
+            onRefresh: onRefresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: sosContentPadding,
@@ -149,6 +257,16 @@ class _AlertDetails extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 16),
+                if (alert.isActive && raisedByMe)
+                  SosSharingCard(alert: alert, circleName: family?.name),
+                SosLiveLocationSection(
+                  alert: alert,
+                  live: live,
+                  // Only while help is needed, and never to the user's own
+                  // SOS.
+                  showDirections: alert.isActive && !raisedByMe,
+                  onRetry: onRetryLocation,
+                ),
                 SosDetailsCard(
                   rows: [
                     SosDetailRow(
@@ -176,7 +294,7 @@ class _AlertDetails extends ConsumerWidget {
                     ),
                     SosDetailRow(
                       icon: Icons.location_on_outlined,
-                      label: 'Location',
+                      label: 'Location when raised',
                       value: alert.hasLocation
                           ? '${alert.latitude!.toStringAsFixed(5)}, '
                                 '${alert.longitude!.toStringAsFixed(5)}'
@@ -190,10 +308,6 @@ class _AlertDetails extends ConsumerWidget {
                       ),
                   ],
                 ),
-                if (showDirections) ...[
-                  const SizedBox(height: 16),
-                  _StartDirections(alert: alert),
-                ],
               ],
             ),
           ),
@@ -219,31 +333,6 @@ class _AlertDetails extends ConsumerWidget {
     );
     if (note == null) return; // Cancelled.
     await controller.resolve(note: note.trim().isEmpty ? null : note);
-  }
-}
-
-/// Directions to where the SOS was raised: the only position the alert has,
-/// so it is never presented as where the sender is now.
-class _StartDirections extends ConsumerWidget {
-  const _StartDirections({required this.alert});
-
-  final SosAlert alert;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Keeps the age true while the screen stays open.
-    ref.watch(locationTickerProvider);
-    final now = ref.watch(locationClockProvider)();
-    final at = alert.triggeredAt;
-    return DirectionsAction(
-      latitude: alert.latitude,
-      longitude: alert.longitude,
-      age: [
-        'Where the SOS was raised',
-        if (at != null) formatNotificationTime(at.toLocal(), now: now),
-      ].join(', '),
-      mayHaveMoved: true,
-    );
   }
 }
 

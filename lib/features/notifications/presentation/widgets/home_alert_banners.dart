@@ -6,7 +6,9 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../sos/domain/own_active_sos.dart';
+import '../../../sos/domain/sos_location_sharing.dart';
 import '../../../sos/presentation/providers/own_active_sos_controller.dart';
+import '../../../sos/presentation/providers/sos_location_upload_controller.dart';
 import '../../data/local_notification_presenter.dart';
 import '../../domain/push_message.dart';
 import '../providers/inbox_sos_status_controller.dart';
@@ -36,6 +38,11 @@ class HomeAlertBanners extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final own = ref.watch(ownActiveSosProvider);
+    final sharing = ref.watch(
+      sosLocationUploadProvider.select(
+        (s) => s.alerts.containsValue(SosSharingStatus.sharing),
+      ),
+    );
     final active = ref.watch(unreadActiveSosProvider);
     final push = ref.watch(pushNotificationControllerProvider);
     final problem = push.hasDeliveryProblem ? _problemText(push) : null;
@@ -57,7 +64,7 @@ class HomeAlertBanners extends ConsumerWidget {
               background: AppColors.sosEmergency,
               foreground: AppColors.textOnPrimary,
               title: ownSosBannerTitle(own.first.check),
-              message: ownSosBannerMessage(own),
+              message: ownSosBannerMessage(own, sharingLocation: sharing),
               onTap: () {
                 final newest = own.first.record;
                 context.push(
@@ -115,13 +122,19 @@ class HomeAlertBanners extends ConsumerWidget {
     OwnSosCheck.couldNotCheck => 'Your SOS — could not check status',
   };
 
-  static String ownSosBannerMessage(List<OwnActiveSosEntry> own) {
+  static String ownSosBannerMessage(
+    List<OwnActiveSosEntry> own, {
+    bool sharingLocation = false,
+  }) {
     final circle = own.first.record.circleName;
     final where = circle == null ? '' : 'In $circle. ';
+    final location = sharingLocation
+        ? 'Your live location is being shared. '
+        : '';
     final more = own.length > 1
         ? ' You have ${own.length} SOS alerts that may still be open.'
         : '';
-    return '${where}Tap to open it and mark yourself safe.$more';
+    return '$where${location}Tap to open it and mark yourself safe.$more';
   }
 
   /// Fixed text for the most important problem.
