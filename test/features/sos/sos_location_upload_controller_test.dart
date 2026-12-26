@@ -603,6 +603,58 @@ void main() {
     });
   });
 
+  group('share from this phone', () {
+    test('only my own active alert, only when asked, remembered from then '
+        'on', () async {
+      final h = _Harness();
+      await h.start();
+      h.controller.alertOpened(_a);
+      await pumpEventQueue();
+      expect(h.device.listenCount, 0);
+
+      h.controller.shareFromThisPhone(sosTestAlert(triggeredBy: '7'));
+      h.controller.shareFromThisPhone(_alert(_a, status: SosStatus.resolved));
+      await pumpEventQueue();
+      expect(h.device.listenCount, 0);
+
+      h.controller.shareFromThisPhone(_alert(_a), circleName: 'Test Circle');
+      await pumpEventQueue();
+      await h.fix();
+      expect(h.sent(), hasLength(1));
+
+      final again = _Harness(store: h.store);
+      again.sos.detailsById['501'] = _alert(_a);
+      await again.start();
+      await again.fix();
+      expect(again.sent(), hasLength(1));
+    });
+
+    test('raised more than 24 hours ago: a new window', () async {
+      final h = _Harness()..now = DateTime.utc(2026, 10, 23);
+      await h.start();
+      h.controller.shareFromThisPhone(_alert(_a));
+      await pumpEventQueue();
+      await h.fix();
+      expect(h.sent(), hasLength(1));
+    });
+
+    test('works after logging out and in again', () async {
+      final h = _Harness();
+      await h.start();
+      await h.raise();
+      await h.fix();
+      await h.logout();
+      h.session.signIn(testAuthUserComplete);
+      await pumpEventQueue();
+      await h.fix();
+      expect(h.sent(), hasLength(1), reason: 'never by itself');
+      h.controller.shareFromThisPhone(_alert(_a));
+      await pumpEventQueue();
+      await h.fix();
+      expect(h.sent(), hasLength(2));
+    });
+  });
+
   group('24 hours', () {
     test('counted from when the SOS was raised, not from the restart; '
         'opening the alert starts a new window', () async {

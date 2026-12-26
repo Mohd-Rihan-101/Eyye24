@@ -83,5 +83,21 @@ enum SosSharingStatus {
 
   /// The server keeps refusing the positions, most likely because the
   /// phone's date and time are wrong.
-  checkClock,
+  checkClock;
+
+  /// This phone is sharing, or trying to: nothing the sender has to turn
+  /// on is in the way.
+  bool get isRunning => switch (this) {
+    starting ||
+    sharing ||
+    cannotSend ||
+    deviceNotRegistered ||
+    checkClock => true,
+    waiting ||
+    stoppedByUser ||
+    windowEnded ||
+    permissionDenied ||
+    locationOff ||
+    settingsBlocked => false,
+  };
 }

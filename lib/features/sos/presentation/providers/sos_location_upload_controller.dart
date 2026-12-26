@@ -16,6 +16,7 @@ import '../../../location/domain/location_update.dart';
 import '../../../location/domain/upload_policy.dart';
 import '../../../location/presentation/providers/location_providers.dart';
 import '../../domain/own_active_sos.dart';
+import '../../domain/sos_alert.dart';
 import '../../domain/sos_location_sharing.dart';
 import 'own_active_sos_controller.dart';
 import 'sos_api_providers.dart';
@@ -217,6 +218,20 @@ class SosLocationUploadController extends Notifier<SosLocationUploadState> {
       return;
     }
     resumeSharing(key);
+  }
+
+  /// The user chose to share with their own active [alert] that this phone
+  /// does not remember (raised on another phone, or before a logout or
+  /// reinstall). Remembers it like one raised here.
+  void shareFromThisPhone(SosAlert alert, {String? circleName}) {
+    final userId = _userId;
+    if (!_ready || userId == null || !alert.isActive) return;
+    if (alert.triggeredBy != '$userId') return;
+    ref
+        .read(ownActiveSosProvider.notifier)
+        .remember(alert, userId: userId, circleName: circleName);
+    _own = ref.read(ownActiveSosProvider);
+    resumeSharing((familyId: alert.familyId, sosId: alert.sosId));
   }
 
   /// After the user fixed something (permission, location, registration):

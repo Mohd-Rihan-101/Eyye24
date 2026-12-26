@@ -20,8 +20,10 @@ import '../../data/sos_remote_data_source.dart';
 import '../../domain/sos_alert.dart';
 import '../providers/sos_live_controllers.dart';
 import '../providers/sos_live_location_controller.dart';
+import '../providers/sos_location_upload_controller.dart';
 import '../widgets/sos_layout.dart';
 import '../widgets/sos_live_location_section.dart';
+import '../widgets/sos_sharing_card.dart';
 
 /// How often the sender's location is re-fetched while the alert is active,
 /// this screen is visible and the app is in the foreground.
@@ -103,7 +105,15 @@ class _SosAlertScreenState extends ConsumerState<SosAlertScreen> {
   ProviderSubscription<bool> _listenActive() => ref.listenManual(
     sosAlertProvider(_key).select((s) => s.alert?.isActive ?? false),
     (_, active) {
-      if (active) Future.microtask(_refreshLocation);
+      if (!active) return;
+      Future.microtask(() {
+        _refreshLocation();
+        // Opening the sender's own alert starts a new sharing window if the
+        // last one ended. Does nothing for any other alert.
+        if (mounted) {
+          ref.read(sosLocationUploadProvider.notifier).alertOpened(_key);
+        }
+      });
     },
     fireImmediately: true,
   );
@@ -247,6 +257,8 @@ class _AlertDetails extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: 16),
+                if (alert.isActive && raisedByMe)
+                  SosSharingCard(alert: alert, circleName: family?.name),
                 SosLiveLocationSection(
                   alert: alert,
                   live: live,
