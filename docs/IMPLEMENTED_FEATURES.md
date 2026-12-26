@@ -1,6 +1,6 @@
 # EYYE24 — Implemented Features (status report)
 
-Audit date: 2026-11-29. Status values: **Fully implemented** · **Partially implemented** · **UI only** · **API integrated** · **Not implemented** · **Needs verification**.
+Audit date: 2026-11-29 (SOS sections updated 2026-12-26). Status values: **Fully implemented** · **Partially implemented** · **UI only** · **API integrated** · **Not implemented** · **Needs verification**.
 
 "API integrated" means the code calls the real endpoint in the default build. "Live-verified" means a recorded run against the real backend (from project docs). Every row is fake-tested unless stated otherwise.
 Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter analyze` is clean.
@@ -16,14 +16,14 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 | 5 | Family map (Google Maps, markers, freshness) | **API integrated** (Android) | family/member location + status | On |
 | 6 | Location onboarding (permission / mode / consent screens) | **UI only** (local mock, not linked to real tracking) | none | On |
 | 7 | Location history / trail | **Not implemented** (only the `history_enabled` flag is sent) | none known | — |
-| 8 | SOS trigger / details / ack / resolve | **API integrated behind flag** · **Partially implemented** | 4 endpoints | Demo (flag off) |
-| 9 | SOS emergency location tracking | **Not implemented** | APIs 5–7, contract incomplete | — |
+| 8 | SOS trigger / details / ack / resolve / active list | **API integrated** (always on in production) | 5 endpoints | Production: on. Development: demo (flag off) |
+| 9 | SOS live location (sender upload + member map) | **API integrated** (Android) · sharing card: automated tests only, phone test (step 3c) pending | 3 endpoints | As row 8 |
 | 10 | Push notifications (FCM, Android) | **API integrated** (device register) | `/devices/register`, `DELETE /devices/{id}` | On |
 | 11 | Notification inbox / unread / read | **API integrated behind flag** · **Needs verification** | 4 endpoints | Off |
 | 12 | Notification preferences sync | **API integrated behind flag** | 2 endpoints | Off (local prefs) |
 | 13 | Lost Phone | **Partially implemented** (list behind flag; ring/track missing) | `GET /devices` | Sample preview |
 | 14 | Special Ring | **UI only** (sample devices) | none | Sample |
-| 15 | Safety Reminder | **UI only** (in-memory) | safety-check client exists, unused | Local |
+| 15 | Safety Reminder | **API integrated** | `/safety-reminder`, `/safety-reminder/check-in`; safety-check client exists, unused | On |
 | 16 | Call / WhatsApp family | **API integrated**, not yet tested on a phone | via family members | On |
 | 17 | Screen Time | **Partially implemented** (Android local only; iOS not integrated; no backend) | none | On (Android) |
 | 18 | Subscription & payment | **Partially implemented** (local demo default; Razorpay test **uncommitted**, backend 404) | 4 proposed endpoints | Demo |
@@ -72,6 +72,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 - **Endpoints used:** `GET/PATCH /locations/me/status`, `POST /locations/update`, `POST /locations/batch`, `GET /locations/me`, `GET/PATCH /locations/sharing`, `PUT /families/{id}/location-sharing`.
 - **Settings UI:** `LiveLocationSettingsView`, `TrackingStatusCard`, `LocationSharingActions`.
 - **Tests:** tracking controller, sync controller, queue store (ffi), remote data source, domain, screens. Opt-in live test: `test/live/location_api_live_test.dart`.
+- **Shared GPS stream (2026-12-26):** normal sharing and an active SOS listen to one stream through `SharedDeviceLocationService`. SOS sharing never turns normal sharing on or off.
 - **Needs verification:** response bodies are not documented, so parsing reads field names only. Physical-device behaviour (OEM battery savers, reboot) is unverified. iOS is not configured.
 
 ## 5. Family map — API integrated (Android)
@@ -93,14 +94,20 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 ## 7. Location history — Not implemented
 - Only `history_enabled` is preserved in `PATCH /locations/me/status`. No history or trail endpoint, model or screen exists. No contract was found in the repo.
 
-## 8–9. SOS — API integrated behind flag / partially implemented
-- With `EYYE24_SOS_API=true`, `SosLiveScreen` runs compose → review → 3 s cancelable countdown → send. It sends `POST /families/{id}/sos {message?}` and handles a "may have been sent" state.
+## 8–9. SOS — API integrated
+- Always on in production builds; `EYYE24_SOS_API=true` in development. `SosLiveScreen` is one tap (since 2026-12-20): 3 s cancelable countdown → sent to every circle of the user. It sends `POST /families/{id}/sos {message?, latitude?, longitude?}` and handles a "may have been sent" state.
 - `SosAlertScreen` covers details, acknowledge (anyone except the raiser) and resolve (the raiser, owner or admin), and reloads on 409. A push tap opens the alert.
 - `SosAlertScreen` shows the sender's live position on a map (`SosLiveLocationSection`) with one **Directions** button below it: to the newest live position with its age, or, until one arrives, to where the SOS was raised, labelled as such and never as the sender's current position. Only while the alert is active and was raised by someone else. "View on map" in the Active SOS list opens this screen.
+- **Live location, member side:** the map refreshes every 20 s while the screen is open. After about 2 minutes without a new position it says "This location may be outdated." The details row "Location when raised" is the fixed position sent with the SOS, or "Not shared". After the resolve, members can no longer load positions.
+- **Live location, sender side (2026-12-26):** `SosLocationUploadController` sends the phone's position to each own active SOS, even with normal sharing off. At most every 15 s while moving and 55 s while still, for up to 24 hours from when the SOS was raised; opening the alert after that starts a new 24 hours.
+- **`SosSharingCard`** on the sender's own alert shows whether the location is reaching the circle, with **Stop sharing** (one alert, asks first), **Resume sharing**, **Share from this phone** (after a logout, a reinstall or on another phone) and a fix for permission, location off, registration and clock problems. Notices also on the sent screen, the Home banner and the location settings, and a Privacy Policy section. Details: `SOS_SENDER_ACTIVE_ALERT.md` §9.
+- **Active SOS list** (`ActiveSosScreen`, `GET /sos/active`, 2026-12-24): active alerts of all the user's circles, their own included. Opened from Notifications.
+- **Limits:** swiping the app away, a force stop or a reboot stops sharing until the app is reopened, and sharing can only start while the app is visible (Android). No offline queue. The server never deletes SOS positions, and a forgotten SOS never expires. Push depends on the backend FCM fix. iOS is not ready.
+- **Tested:** automated tests with fakes. The upload, normal sharing on the shared GPS stream and the member map endpoints were tested on phones by the developer. **Needs verification:** the sharing card and its Stop / Resume / "Share from this phone" flow are covered by automated tests only; the phone test of step 3c is still pending.
 - **Live-verified once [D: README, 2026-10-24]:** trigger 201, details 200, ack 200, resolve 200.
-- **Gap:** `send()` never passes latitude/longitude, although the data source supports them **[V]**. SOS location APIs 5–7 (upload, trail, status) are not implemented **[D: SOS_API_INTEGRATION_AUDIT.md]**.
-- With the flag off (the default), `/sos` is the local demo (`SosScreen`, `SosDemoController`, categories) and sends nothing.
-- SOS controllers do not call `expireSession` on a 401 (TECHNICAL_ISSUES §4).
+- ~~**Gap:** `send()` never passes latitude/longitude; SOS location APIs 5–7 are not implemented~~ — closed: the trigger sends the location when a fix is ready (2026-12-07), and APIs 5–7 are integrated (2026-12-26).
+- In development with the flag off (the default), `/sos` is the local demo (`SosScreen`, `SosDemoController`, categories) and sends nothing.
+- ~~SOS controllers do not call `expireSession` on a 401~~ — fixed 2026-12-07.
 
 ## 10–12. Notifications
 - **FCM (Android): API integrated.**
@@ -117,13 +124,13 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 ## 13. Lost Phone — Partially implemented
 - With `EYYE24_DEVICE_LIST_API=true`: `GET /devices`, read-only, marks "This device". It was live-verified once on the emulator [D].
 - **Track** (`MemberTrackScreen`): one Safe Circle member's live location on a map, with **Directions** to the position shown (see §5). None when sharing is off or there is no location.
-- The Ring button is disabled. No ring API exists. With the flag off, the screen shows sample devices.
+- The Ring button is disabled. The backend now has ring routes (`/families/{family}/ring`), but the app does not use them. With the flag off, the screen shows sample devices.
 
 ## 14. Special Ring — UI only
 - `devicesProvider` is a fixed sample list, commented "SAMPLE DATA". No device API exists.
 
-## 15. Safety Reminder — UI only
-- `SafetyReminderController` holds settings in memory only: nothing is saved, synced or scheduled. Home shows a card for it.
+## 15. Safety Reminder — API integrated
+- `SafetyReminderController` loads and saves the settings on the server (backend PR #1, app PR #13). Home shows a card for it.
 - `SafetyCheckRemoteDataSource` (`POST /families/{id}/safety-check`) exists behind `EYYE24_SAFETY_CHECK_API` and is not used by any screen.
 
 ## 16. Call / WhatsApp — API integrated, not yet tested on a phone

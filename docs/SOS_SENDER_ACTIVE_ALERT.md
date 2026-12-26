@@ -2,6 +2,11 @@
 
 Branch `fix/sender-active-sos` (from `main` @ 80df654).
 
+**Update 2026-12-26** (branch `feature/sos-live-location`): the sender's phone
+now shares its live location while the SOS is active, and the SOS Alert screen
+shows a sharing card. See section 9. Sections 6 and 8 have notes on what
+changed since.
+
 ## 1. Problem
 
 Reproduced on a real device. The sender raises an SOS, and the SOS Alert screen
@@ -121,6 +126,13 @@ Message for the backend developer:
 > when the user is not a member. With this, the app will rebuild the
 > "Your SOS is active" banner from the server on every start.
 
+**Update 2026-12-26:** the backend now has `GET /sos/active` (2026-12-24), and
+the app shows it in the **Active SOS** list (Notifications → Active SOS). It
+includes the sender's own alerts, so an SOS can be opened and resolved after a
+logout, a reinstall or on another phone. The Home banner and the "Your SOS"
+section are still built only from the record on the phone; rebuilding them from
+the server is open (`ROADMAP.md` §6).
+
 ## 7. Tests
 
 `test/features/sos/own_active_sos_test.dart` (26 tests) and one test in
@@ -154,7 +166,118 @@ asserts the shared API client saw no request.
 * Logout deletes it (as specified). An SOS still active at logout cannot be
   reached after logging in again; it has to be resolved from the server side,
   or by another circle admin if the backend allows that.
+  **Update 2026-12-26:** it can now be reached through the Active SOS list
+  (section 6).
 * If the app is killed in the exact moment between the trigger response and
   the local write, nothing is saved. The window is very small.
 * Who may resolve is unchanged: the server decides. A 403 on Details removes
   the record, because the alert is no longer reachable for this user.
+
+## 9. Sharing the live location (2026-12-26)
+
+Sharing starts by itself with the sender's own active SOS, even if normal
+location sharing is off. It never changes normal sharing, and it never asks for
+permission by itself: the SOS is always sent first.
+
+| Piece | File |
+|---|---|
+| Upload to every own active alert, the sender's choices, statuses | `lib/features/sos/presentation/providers/sos_location_upload_controller.dart` |
+| `SosSharingStatus`, `SosSharingChoice`, the 24-hour window | `lib/features/sos/domain/sos_location_sharing.dart` |
+| `SosSharingCard`, Stop confirmation, sent-screen notice | `lib/features/sos/presentation/widgets/sos_sharing_card.dart` |
+| One GPS stream for normal sharing and SOS | `lib/features/location/data/shared_device_location_service.dart` |
+
+### 9.1 The card
+
+Shown above the map on the sender's own alert while it is active.
+
+| State | When | Card says | Button |
+|---|---|---|---|
+| `waiting`, `starting` | the alert is being checked, or no position accepted yet | "Finding your location…" | Stop sharing |
+| `sharing` | the server accepted a position | shared with the circle until resolved, for up to 24 hours | Stop sharing |
+| `stoppedByUser` | the sender stopped it | stopped; the SOS is still active and the last location stays visible | Resume sharing |
+| `windowEnded` | 24 hours are over | "Location sharing stopped after 24 hours. Your SOS is still active." | Resume sharing |
+| `permissionDenied` | no location permission | the circle can't see where you are now | Allow Location, or Open Settings once Android no longer asks |
+| `locationOff` | location is off on the phone | same | Turn On Location |
+| `settingsBlocked` | the phone's settings refuse updates | turn on "Google Location Accuracy" | Open Location Settings |
+| `cannotSend` | offline or a server problem | not reaching the server, trying again | Stop sharing |
+| `deviceNotRegistered` | the server does not know this phone | this phone isn't registered | Register again |
+| `checkClock` | positions refused 3 times in a row | check the phone's date and time | Stop sharing |
+| not remembered | this phone did not raise the SOS in this sign-in | this phone is not sharing | Share from this phone |
+
+With only approximate location allowed, the card also says "Only your
+approximate location is shared."
+
+### 9.2 Stop, Resume and Share from this phone
+
+* **Stop sharing** applies to one alert and asks first. The confirmation says
+  that the SOS stays active, how many other Safe Circles still receive the
+  location, and that normal sharing (if on) stays on. It stays stopped after a
+  restart, until Resume.
+* **Resume sharing** goes on in the same 24-hour window, or starts a new one if
+  the last one ended.
+* **Share from this phone** is for an own active SOS that this phone does not
+  remember: raised on another phone, or before a logout or reinstall. It is
+  never automatic, because the other phone may be the one the sender carries.
+* **24 hours** count from when the SOS was **raised**. Opening the alert after
+  they ended starts a new 24 hours, unless the sender had stopped sharing.
+* Sharing also ends when the SOS is resolved and on logout.
+
+### 9.3 Where else it shows
+
+* **SOS sent screen:** a notice that the location is being found or shared, and
+  that it can be stopped in the alert. Allow Location there starts sharing.
+* **Home banner:** adds "Your live location is being shared.", only while the
+  status is `sharing`.
+* **Settings → Location sharing:** a notice with "Open your SOS" while an SOS is
+  sharing.
+* **Privacy Policy:** section "Location during an SOS". It states no deletion
+  time, because the server has none.
+
+### 9.4 How often
+
+At most one position per 15 s while moving and one per 55 s while still, also in
+the background. GPS fixes arrive about every 10 s, so in practice about every
+20 s and 60 s. There is no offline queue: a position that can't be sent is
+dropped and the next one is sent.
+
+### 9.5 What the other members see
+
+On the same SOS Alert screen (`SosLiveLocationSection`), refreshed every 20 s
+while it is open and the SOS is active:
+
+* **Live map** with the newest position, its age and its accuracy. Until one
+  arrives, the map shows where the SOS started, labelled as such.
+* **"This location may be outdated."** once the last position is about 2 minutes
+  old (the server's `is_stale`), for example after the sender stopped sharing.
+* **"Location when raised"** in the details: the position sent with the SOS, or
+  "Not shared". It never changes.
+* **One Directions button**, to the newest live position with its age, or, until
+  one arrives, to where the SOS was raised, labelled as such. Never on the
+  sender's own alert, and gone once the SOS is resolved.
+* After the resolve, members can no longer load positions. A screen that was
+  already open keeps the last one as "Last known location".
+
+### 9.6 Limits
+
+* Swiping the app away, a force stop or a reboot stops sharing until the app is
+  opened again (Android limit). The card says so for swiping away.
+* Android only lets the app start sharing while it is visible. Once started, it
+  goes on in the background.
+* `sharing` means the last upload worked. If the GPS then goes silent (for
+  example indoors), the card still says it; the map shows "may be outdated".
+* The server never deletes SOS positions, and a forgotten SOS never expires.
+* iOS is not ready.
+* Members hear about the SOS by push only once the backend FCM fix is live
+  (`ROADMAP.md` §1).
+
+### 9.7 Tests
+
+`sos_location_upload_controller_test.dart`, `sos_sharing_ui_test.dart` (every
+card state, also at 320 px with double-size text), `sos_live_location_test.dart`
+and `sos_location_remote_data_source_test.dart` in `test/features/sos/`; the
+shared GPS stream in `test/features/location/`. Fakes only.
+
+Tested on phones by the developer: the upload (step 3b), normal sharing on the
+shared GPS stream (step 3a) and the member map endpoints. The sharing card and
+its Stop / Resume / "Share from this phone" flow are covered by **automated
+tests only**; the phone test of step 3c is **still pending**.

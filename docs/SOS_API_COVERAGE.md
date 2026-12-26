@@ -4,6 +4,8 @@ Read-only report. Written on branch `fix/sos-delivery` (no code changes on it; `
 
 **Update 2026-12-17 (F7):** the inbox rows N1–N4 are now **always on in production** (flag logic, `production.json` unchanged), and the inbox handles 401 → Login. SOS records come first with their status from S2 (Get SOS Details). See `SOS_DELIVERY_INVESTIGATION.md` §7.
 
+**Update 2026-12-26 (live SOS location, branch `feature/sos-live-location`):** L14–L16 are now **integrated and used**: the sender's phone uploads (L14) and the SOS Alert screen reads (L15, L16). `GET /sos/active` (S5) is new since 2026-12-24. Rows S5 and L14–L16, §1.4, and the notes marked 2026-12-26 were checked in the app code and in the backend code (`eyye24-Backend` @ `ea58b32`). Everything else is still the 2026-12-17 report, including its line numbers. Card and states: `SOS_SENDER_ACTIVE_ALERT.md` §9.
+
 Labels: **[code]** checked in code · **[docs]** from the project docs · **[assumption]** not proven by this repo.
 
 "Production build" means `APP_ENV=production` via `dart_defines/production.json`, which contains only `APP_ENV=production` and `EYYE24_DEMO=false` **[code]**. Every other flag keeps its default value in that build.
@@ -26,14 +28,17 @@ Labels: **[code]** checked in code · **[docs]** from the project docs · **[ass
 | S2 | `GET /families/{familyId}/sos/{sosId}` (`api_endpoints.dart:119-120`) | **Integrated and used** | `sos_remote_data_source.dart:106-119`; `SosAlertController.load` `sos_live_controllers.dart:212-244`; `SosAlertScreen` (`sos_alert_screen.dart`); route `/sos/alerts/:familyId/:sosId` `app_router.dart:286-292` | **Reads:** the same `SosAlert` fields as S1 and must echo the requested `family_id` and `sos_id` **[code]**. 200 **verified live** 2026-10-24 **[docs]**. Fields **[docs]**. | **Works.** Opened from "View Alert" after sending, and from an SOS push tap (`notification_tap_router.dart:64-75`). | 401 → `expireSession` (`:242`). 403/404 get fixed texts. **There is no way to reach it without the push or the sender's own screen**: there is no list of active alerts. The response does not say who acknowledged. Coordinates are shown only if the server returns them; whether it stores them is unknown **[docs]**. |
 | S3 | `POST /families/{familyId}/sos/{sosId}/acknowledge` (`api_endpoints.dart:123-124`) | **Integrated and used** | `sos_remote_data_source.dart:122-134`; `SosAlertController.acknowledge` `sos_live_controllers.dart:246-277`; Acknowledge button `sos_alert_screen.dart:87-99` (shown only to non-senders while the alert is active) | **Sends:** `{}`. **Reads:** `data.sos_id`, `data.user_id`, `data.acknowledged == true` (`sos_alert.dart:123-131`) **[code]**. 200 **verified live** 2026-10-24 **[docs]**. Fields **[docs]**. | **Works**, once the alert screen has been opened. | 409 → reload. 401 → session expires. "Acknowledged" is remembered only for this session on this device (`SosAlertState.acknowledged`). Does not update the inbox record **[docs: open question]**. The sender cannot see who acknowledged. |
 | S4 | `POST /families/{familyId}/sos/{sosId}/resolve` (`api_endpoints.dart:127-128`) | **Integrated and used** | `sos_remote_data_source.dart:137-162`; `SosAlertController.resolve` `sos_live_controllers.dart:279-312`; button + note dialog `sos_alert_screen.dart:82-106, 195-260` | **Sends:** `resolution_note` (optional, ≤2000 characters). **Reads:** `data.sos_id`, `data.status == resolved` **[code]**. 200 **verified live** 2026-10-24 **[docs]**. | **Works.** | The button is shown only to the sender, the owner or an admin (`sos_alert_screen.dart:82-86`). That is an **app rule**; the server's real rule is unknown **[assumption]**. 409 → reload. No `resolved_at` in the response, so the alert is reloaded. |
+| S5 | `GET /sos/active` (added 2026-12-24) | **Integrated and used** | `ActiveSosScreen` / `activeSosListProvider`, opened from Notifications | **Reads:** the active alerts of every circle the caller is an active member of, newest first, at most 50: `sos_id`, `family_id`, `family_name`, `triggered_by`, `triggered_by_name`, `raised_by_me`, `message`, `latitude`, `longitude`, `triggered_at`, `acknowledged_by_me`, `ack_count` **[code]** | **Works.** The way to an alert when the push was missed. Also lists the user's own alerts, so the sender can reach one again after a logout or on another phone. | The Home banner and "Your SOS" still come from the phone, not from this list. |
 
 ### 1.2 SOS location (Collection B, Phase 3 items 14/15/16)
 
 | # | Endpoint | Status | Where | Sends / reads | Production | Gaps |
 |---|---|---|---|---|---|---|
-| L14 | Upload SOS location: `POST /families/{f}/sos/{s}/locations` per `SOS_API_INTEGRATION_AUDIT.md:47` **[docs]**. The path is in the docs only, **not in the code**. | **Not integrated** | No endpoint constant, data source, model or UI. A search of `lib/` finds nothing SOS-related **[code]**. | The request body is said to match the `LocationUpdate` fields (`device_id, event_uuid, latitude, longitude, accuracy, speed, heading, battery_level, recorded_at`) **[docs: SOS_API_INTEGRATION_AUDIT:166]**. No response contract **[docs]**. | Not available. Only the one-time location sent with the S1 trigger exists. | No response contract. Auth rules, dedup (`event_uuid`), behaviour after resolve and retention are all unknown **[docs]**. |
-| L15 | Get SOS trail: `GET /families/{f}/sos/{s}/locations` per `SOS_API_INTEGRATION_AUDIT.md:48` **[docs]** | **Not integrated** | Nothing in `lib/` **[code]** | No response contract **[docs]** | Not available. Receivers see at most the single trigger location (if the server returns it in S2). | No trail map. |
-| L16 | Get SOS tracking status: `GET /families/{f}/sos/{s}/tracking-status` per `SOS_API_INTEGRATION_AUDIT.md:49` **[docs]** | **Not integrated** | Nothing in `lib/`. The `tracking-status` constant at `api_endpoints.dart:185-187` is the unrelated **member** endpoint **[code]**. | No response contract **[docs]** | Not available | — |
+| L14 | Upload SOS location: `POST /families/{f}/sos/{s}/locations` (`ApiEndpoints.familySosLocations`) | **Integrated and used** (2026-12-26) by the **sender's phone** | `SosLocationRemoteDataSource.uploadPoint`; `SosLocationUploadController` (`sosLocationUploadProvider`), started from `main()` | **Sends:** `device_id`, `event_uuid`, `latitude`, `longitude`, `accuracy`, `recorded_at`. The server also accepts `speed`, `heading` and `battery_level` but does not store them. **Reads:** the envelope only (the server returns `data.sos_location_id`) **[code]** | **Works** where SOS is live. One request per active alert, each with its own `event_uuid`. At most one per 15 s while moving and one per 55 s while still. GPS fixes arrive about every 10 s, so in practice about every 20 s and 60 s. | Server rules **[code]**: active member, else 403; only the member who raised it, else 403; phone registered and active, else 403; alert active, else 409; `recorded_at` at most 2 min ahead and 7 days old, else 422; a repeated `event_uuid` is ignored. No offline queue: a position that can't be sent is dropped and the next one is sent. |
+| L15 | Get SOS trail: `GET /families/{f}/sos/{s}/locations?page=` (`familySosLocations`) | **Integrated and used** (2026-12-24) by the **live map** on the SOS Alert screen | `fetchTrailPage`; `SosLiveLocationController`; `SosLiveLocationSection` | **Reads:** Laravel paginator, oldest first, 100 per page: `data.data[]{latitude, longitude, accuracy, recorded_at}`, `data.last_page` **[code]** | **Works.** Only the newest position is used (last row of the last page), and only fetched when L16 reports a newer one. | Members can read it only while the alert is active. After the resolve only the sender can; others get 403. The app draws no trail line. |
+| L16 | Get SOS tracking status: `GET /families/{f}/sos/{s}/tracking-status` (`familySosTrackingStatus`) | **Integrated and used** (2026-12-24) by the **live map** on the SOS Alert screen | `fetchTrackingStatus`; `SosLiveLocationController`. Not the **member** `tracking-status` endpoint, which is unrelated. | **Reads:** `data.sos_id` (must echo), `status`, `last_recorded_at`, `is_stale` **[code]** | **Works.** Asked every 20 s while the alert is active and the screen is visible, on return to the app, and on pull to refresh. | `is_stale` is true when nothing was received or the last position is over 2 minutes old. Same access rule as L15. |
+
+The SOS Alert screen shows the same map to the sender, so the sender's phone also calls L15 and L16 while the alert is open. Directions is offered to the other members only.
 
 ### 1.3 Delivery prerequisites (decide whether a member receives an SOS)
 
@@ -50,6 +55,27 @@ Labels: **[code]** checked in code · **[docs]** from the project docs · **[ass
 | P1 | `GET /notifications/preferences` (`:199`) | **Code exists, disabled by flag** `EYYE24_NOTIFICATION_PREFERENCES_API` (production: **off**) | `notification_history_remote_data_source.dart:152-159`; `server_notification_preferences_controller.dart:71`; `notification_settings_screen.dart` | Reads the preference map. GET **verified live** in Postman **[docs]** | Off: SOS / Invitations / Reminders switches are saved on the device only | The SOS switch has **no server key on purpose**; the backend must not let users silence SOS (`app_preferences_controller.dart:25-33`) **[code + docs]**. The local SOS switch suppresses nothing **[code]**. |
 | P2 | `PATCH /notifications/preferences` (`:199`) | Disabled by the same flag (off) | `:161-170`; `server_notification_preferences_controller.dart:94` | Sends `{preferences: {key: bool}}` for `family_invitation`, `safety_reminder` only. PATCH **verified in Postman** (not by the app) **[docs]** | Off | Whether the server's preferences can suppress SOS pushes is unknown **[docs]**. |
 
+### 1.4 Rate limits on the backend (2026-12-26)
+
+A plain Laravel `throttle:N,M` shares **one** counter per user across every route that uses it, so other calls could use up the SOS allowance. Three SOS routes therefore have their own counter prefix (`routes/api.php`) **[code]**. They are deployed to production since 2026-12-24 and verified there:
+
+| Prefix | Route | Limit per user |
+|---|---|---|
+| `sos-create` | S1 `POST /families/{f}/sos` | 10 per minute, across all circles |
+| `sos-active` | S5 `GET /sos/active` | 60 per minute |
+| `sos-location` | L14 `POST /families/{f}/sos/{s}/locations` | 120 per minute, across all of the user's active alerts |
+
+S2–S4, L15 and L16 have no throttle of their own. On a 429 the upload waits for the server's `retry_after`, or 60 s without one. `tests/Feature/Api/SosThrottleTest.php` covers the counters. The access, validation, duplicate and 409 rules of L14–L16 have **no backend tests**.
+
+### 1.5 Limits of live SOS location (2026-12-26)
+
+- **Android only.** iOS is not ready.
+- **The app must keep running.** Swiping it away, a force stop or a reboot stops sharing until the app is opened again. Android also lets the app start location sharing only while it is visible; once started, it goes on in the background.
+- **24 hours.** The window counts from when the SOS was **raised**, not from the first position. Opening the alert after it ended starts a new 24 hours.
+- **Stored positions are never deleted** by the server: there is no purge job, and deleting the location history clears only normal location, not `sos_locations`.
+- **A forgotten SOS never expires.** It stays active, and its positions stay readable to the circle, until someone resolves it.
+- **Push still depends on the backend FCM fix** (`ROADMAP.md` §1). Until then a member may only find the SOS by opening the app.
+
 ---
 
 ## 2. The SOS flow, step by step
@@ -62,9 +88,10 @@ Labels: **[code]** checked in code · **[docs]** from the project docs · **[ass
 | 4. Server notifies members | Recipient selection, FCM send, inbox record | Backend-internal | **Nothing the app can see.** No backend-sent push has ever been confirmed on a device **[docs: FCM_BACKEND_CONTRACT §3]** |
 | 5. Receiver gets the push | Push token registered in advance. Foreground: shown locally. Background/killed: shown by Android. | **D1** beforehand; FCM | D1 integrated **[code]**. Delivery **unverified** **[docs]** |
 | 5b. Receiver missed the push | Inbox, active-alert list or polling | **N1** (flag **off**); active-alert list: **no API exists** | **No working path in production [code]** |
+| 5c. Active SOS list (2026-12-24) | Notifications → Active SOS → the alert | **S5** `GET /sos/active` | **Integrated and used [code]** |
 | 6. Open alert | Tap the push → Home → alert screen (killed state included) | **S2** `GET …/sos/{s}` | Integrated **[code]**; tap from a real backend push **unverified** **[docs]** |
 | 6b. Mark the inbox record read | On tap, if `data.notification_id` is present | **N3** | Off in production |
-| 7. Live SOS location / trail | Sender's position during the emergency | **L14/L15/L16** | **Not integrated. No API behind this step in the app** |
+| 7. Live SOS location | The sender's phone uploads its position while the SOS is active; members see it on a map (2026-12-26) | **L14** (sender), **L15/L16** (map) | **Integrated and used [code]**. The upload and the member map endpoints were tested on phones by the developer. The sharing card and its Stop / Resume / "Share from this phone" flow are covered by **automated tests only**; the phone test of step 3c is **still pending** |
 | 8. Acknowledge | Receiver taps Acknowledge | **S3** | Integrated **[code]**, 200 verified live **[docs]** |
 | 9. Sender sees who acknowledged | — | **No API** (S2 has no acknowledger list) **[docs]** | Not possible |
 | 10. Resolve | Sender, owner or admin | **S4** | Integrated **[code]**, 200 verified live **[docs]** |
@@ -103,10 +130,10 @@ The channel exists only after the app has been opened once. It is created at eve
 ## 4. Gaps to close, ranked for a real emergency
 
 1. **End-to-end push delivery has never been verified.** No backend-sent push has been confirmed on any device **[docs]**. Everything a receiver gets depends on it.
-2. **There is no in-app fallback when a push is missed.** The inbox (N1) is off in production, and there is no active-SOS list API or polling **[code]**.
+2. **There is no in-app fallback when a push is missed.** The inbox (N1) is off in production, and there is no active-SOS list API or polling **[code]**. **Update 2026-12-26:** closed. The inbox is on in production, and S5 lists active alerts.
 3. **Data-only pushes are invisible** in every app state **[code]**. The payload must be confirmed.
 4. **Token registration is not re-confirmed with the server**, and a failure is visible only in Settings **[code]**.
-5. **SOS location APIs L14/L15/L16 are not integrated.** There is no live location during an SOS, only one optional trigger fix **[code]**, and there are no response contracts **[docs]**.
+5. ~~**SOS location APIs L14/L15/L16 are not integrated.**~~ **Done 2026-12-26.** Remaining limits are in §1.5.
 6. **The trigger location is often missing** because of the ~3 s window **[code]**.
 7. **The SOS channel id is missing from backend pushes**, so the SOS sound does not play in background/killed **[docs]**.
 8. The sender **cannot see who acknowledged**; there is no API **[docs]**.
@@ -118,14 +145,14 @@ The channel exists only after the app has been opened once. It is created at eve
 ## 5. Questions for the backend developer
 
 1. Collection A "04 SOS": please send real request and response examples for all four, plus 401/403/404/409/422/429 bodies. Are they deployed exactly as `FCM-apis.txt` APIs 10 and 14–16 describe?
-2. Collection B items 14/15/16: exact paths (are they `/families/{f}/sos/{s}/locations` and `/tracking-status`?), request bodies, response examples, auth rules (who may upload or read), `event_uuid` dedup, behaviour after resolve, retention.
+2. Collection B items 14/15/16: exact paths (are they `/families/{f}/sos/{s}/locations` and `/tracking-status`?), request bodies, response examples, auth rules (who may upload or read), `event_uuid` dedup, behaviour after resolve, retention. **Answered from the backend code (2026-12-26):** see L14–L16. Retention is still open: nothing is ever deleted.
 3. Is the trigger's `latitude`/`longitude` stored and returned by `GET …/sos/{s}`, and is it included in the push? Is omitting both keys accepted?
 4. Recipients: every **other active** member? Is permission level `view` included? Are pending, removed and blocked members excluded? Are all devices of a member notified?
 5. The exact FCM HTTP v1 message for `type: sos`: `notification` block? `data` keys and string values? Is `recipient_user_id` the user id? `android.priority`? `android.notification.channel_id`?
 6. Which Firebase project and service account are used to send? Is a queue worker running in production? Are FCM responses logged per device (`notification_deliveries`)? Are rows deactivated after `UNREGISTERED`?
 7. `POST /devices/register`: is the same `device_id` from a different user moved, duplicated or rejected? Is the same user + same token an upsert? Does `/auth/logout` deactivate devices?
 8. Is an inbox record created for every SOS recipient today, and is `GET /notifications` ready to be turned on in production? Do server preferences ever suppress SOS?
-9. Is there, or will there be, an endpoint listing a family's **active** SOS alerts?
+9. Is there, or will there be, an endpoint listing a family's **active** SOS alerts? **Answered:** yes, `GET /sos/active` (S5).
 10. Does S3 (SOS acknowledge) also mark the inbox record or N5? Can the sender get the list of who acknowledged?
 11. Who may resolve on the server: sender, owner, admin, anyone?
 12. Is there a test mode or test family, so SOS testing doesn't alert real people?
