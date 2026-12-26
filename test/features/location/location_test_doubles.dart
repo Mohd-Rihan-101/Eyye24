@@ -538,6 +538,7 @@ List<Override> liveLocationOverrides({
   FakeConnectivitySignal? connectivity,
   LocationSyncConfig syncConfig = const LocationSyncConfig(),
   bool Function()? isDeviceRegistered,
+  Future<String> Function()? deviceId,
 }) => [
   locationQueueStoreProvider.overrideWithValue(
     queue ?? FakeLocationQueueStore(),
@@ -559,7 +560,9 @@ List<Override> liveLocationOverrides({
   ensureDeviceRegisteredProvider.overrideWithValue(
     () async => isDeviceRegistered?.call() ?? deviceRegistered,
   ),
-  locationDeviceIdProvider.overrideWithValue(() async => 'eyye24-android-test'),
+  locationDeviceIdProvider.overrideWithValue(
+    deviceId ?? () async => 'eyye24-android-test',
+  ),
   allowMockLocationsProvider.overrideWithValue(false),
   if (clock != null) locationClockProvider.overrideWithValue(clock),
   if (firstFixTimeout != null)

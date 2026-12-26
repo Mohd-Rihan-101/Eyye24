@@ -3,13 +3,14 @@ import 'package:dio/dio.dart';
 import '../../../core/error/exceptions.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../location/domain/location_update.dart';
 import '../domain/sos_alert.dart';
 import '../domain/sos_live_location.dart';
 
-/// Reads the live location of an active SOS (backend
-/// `LocationAdvancedController::sosTrail` / `sosStatus`). Read only.
+/// The live location of an active SOS (backend
+/// `LocationAdvancedController::sosTrail` / `sosStatus` / `sosLocation`).
 ///
-/// Both calls answer members of that Safe Circle while the SOS is active.
+/// Both reads answer members of that Safe Circle while the SOS is active.
 /// Afterwards they answer `403` for everyone but the sender; a removed
 /// member gets the same `403`, so the caller asks SOS Details which it is.
 /// Throws the usual `AppException`s.
@@ -25,6 +26,17 @@ abstract class SosLocationRemoteDataSource {
     required String familyId,
     required String sosId,
     int page = 1,
+  });
+
+  /// `POST /families/{familyId}/sos/{sosId}/locations`: one position of the
+  /// member who raised the SOS, while it is active (afterwards `409`).
+  ///
+  /// [LocationUpdate.eventUuid] must be new for every alert: the server
+  /// answers `200` to one it already has, for any alert, and stores nothing.
+  Future<void> uploadPoint({
+    required String familyId,
+    required String sosId,
+    required LocationUpdate update,
   });
 }
 
@@ -83,6 +95,20 @@ class SosLocationRemoteDataSourceImpl implements SosLocationRemoteDataSource {
     } on FormatException {
       throw _unexpected();
     }
+  }
+
+  @override
+  Future<void> uploadPoint({
+    required String familyId,
+    required String sosId,
+    required LocationUpdate update,
+  }) async {
+    final response = await _client.post<dynamic>(
+      ApiEndpoints.familySosLocations(familyId, sosId),
+      data: update.toJson(),
+      options: _json,
+    );
+    _data(response.data);
   }
 
   /// The `data` of the `{success, data}` envelope.

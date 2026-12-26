@@ -44,7 +44,7 @@ final sosRemoteDataSourceProvider = Provider<SosRemoteDataSource?>((ref) {
   return SosRemoteDataSourceImpl(ref.watch(authApiClientProvider));
 });
 
-/// Reads the live location of an active SOS, over the same client. Null
+/// The live location of an active SOS, over the same client. Null
 /// while the SOS API is not used.
 final sosLocationRemoteDataSourceProvider =
     Provider<SosLocationRemoteDataSource?>((ref) {

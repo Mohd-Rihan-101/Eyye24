@@ -7,11 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:eyye24_app/core/config/app_config.dart';
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/network/api_client.dart';
+import 'package:eyye24_app/features/location/domain/location_update.dart';
 import 'package:eyye24_app/features/sos/data/sos_location_remote_data_source.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
 
 // Fake HTTP only, with the shapes of the backend's LocationAdvancedController
-// (sosTrail, sosStatus). Made-up places.
+// (sosTrail, sosStatus, sosLocation). Made-up places.
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.status, this.body);
@@ -220,6 +221,87 @@ void main() {
         );
       });
     }
+  });
+
+  group('upload', () {
+    final update = LocationUpdate(
+      deviceId: 'eyye24-android-test',
+      eventUuid: '3f2b8c1e-9a4d-4e7b-8c2a-5d6e7f8a9b0c',
+      latitude: 28.4595,
+      longitude: 77.0266,
+      accuracy: 12.345,
+      recordedAt: DateTime.utc(2026, 12, 24, 10).toLocal(),
+    );
+    Future<void> send(SosLocationRemoteDataSource source) =>
+        source.uploadPoint(familyId: '12', sosId: '501', update: update);
+
+    test('one POST to that alert, with only what the server stores and the '
+        'time in UTC', () async {
+      final (source, adapter) = _setUp(200, {
+        'success': true,
+        'data': {'sos_location_id': 9},
+      });
+      await send(source);
+      final request = adapter.requests.single;
+      expect(request.method, 'POST');
+      expect(request.path, '/families/12/sos/501/locations');
+      expect(request.data, {
+        'device_id': 'eyye24-android-test',
+        'event_uuid': '3f2b8c1e-9a4d-4e7b-8c2a-5d6e7f8a9b0c',
+        'latitude': 28.4595,
+        'longitude': 77.0266,
+        'accuracy': 12.35,
+        'recorded_at': '2026-12-24T10:00:00.000Z',
+      });
+    });
+
+    test('an answer that is not a success is an error', () async {
+      for (final body in [
+        {'success': false, 'data': <String, Object>{}},
+        'maintenance',
+      ]) {
+        final (source, _) = _setUp(200, body);
+        await expectLater(send(source), throwsA(isA<ServerException>()));
+      }
+    });
+
+    test('every refusal keeps what the sender needs to react', () async {
+      for (final code in [401, 403]) {
+        final (source, _) = _setUp(code, {'message': 'no'});
+        await expectLater(
+          send(source),
+          throwsA(
+            isA<UnauthorizedException>().having(
+              (e) => e.statusCode,
+              'code',
+              code,
+            ),
+          ),
+        );
+      }
+      for (final code in [404, 409, 500]) {
+        final (source, _) = _setUp(code, {'message': 'no'});
+        await expectLater(
+          send(source),
+          throwsA(
+            isA<ServerException>().having((e) => e.statusCode, 'code', code),
+          ),
+        );
+      }
+      final (invalid, _) = _setUp(422, {'message': 'no'});
+      await expectLater(send(invalid), throwsA(isA<ValidationException>()));
+      final (busy, _) = _setUp(429, {'message': 'no', 'retry_after': 30});
+      await expectLater(
+        send(busy),
+        throwsA(
+          isA<ServerException>().having(
+            (e) => e.retryAfterSeconds,
+            'retry after',
+            30,
+          ),
+        ),
+      );
+    });
   });
 
   test('401 and 403 keep their code; 404, 429 and 500 too', () async {

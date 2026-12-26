@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:eyye24_app/features/location/domain/location_update.dart';
 import 'package:eyye24_app/features/sos/data/sos_location_remote_data_source.dart';
 import 'package:eyye24_app/features/sos/data/sos_remote_data_source.dart';
 import 'package:eyye24_app/features/sos/domain/active_sos_alert.dart';
@@ -140,6 +141,31 @@ class FakeSosLocationRemoteDataSource implements SosLocationRemoteDataSource {
 
   int statusCalls = 0;
   final List<int> trailPages = [];
+
+  /// Every position sent, in order, including those answered with an error.
+  final List<({String familyId, String sosId, LocationUpdate update})>
+  uploads = [];
+
+  /// Answers for the next uploads to an alert, in order; null accepts it.
+  final Map<String, List<Object?>> uploadAnswers = {};
+
+  /// When set, uploads to that alert wait for it before being answered.
+  final Map<String, Completer<void>> uploadGates = {};
+
+  @override
+  Future<void> uploadPoint({
+    required String familyId,
+    required String sosId,
+    required LocationUpdate update,
+  }) async {
+    uploads.add((familyId: familyId, sosId: sosId, update: update));
+    final answers = uploadAnswers[sosId];
+    final answer = answers == null || answers.isEmpty
+        ? null
+        : answers.removeAt(0);
+    await uploadGates[sosId]?.future;
+    if (answer != null) throw answer;
+  }
 
   @override
   Future<SosTrackingStatus> fetchTrackingStatus({

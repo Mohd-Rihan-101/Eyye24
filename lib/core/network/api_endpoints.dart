@@ -142,7 +142,9 @@ abstract final class ApiEndpoints {
       '${familySosAlert(familyId, sosId)}/resolve';
 
   /// `GET` `?page=`: the positions the sender's phone sent for an SOS alert,
-  /// oldest first, 100 per page.
+  /// oldest first, 100 per page. `POST` JSON `{device_id, event_uuid,
+  /// latitude, longitude, accuracy, recorded_at}`: one of those positions,
+  /// sent by the member who raised it.
   static String familySosLocations(String familyId, String sosId) =>
       '${familySosAlert(familyId, sosId)}/locations';
 
