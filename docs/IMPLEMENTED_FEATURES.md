@@ -17,7 +17,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 | 6 | Location onboarding (permission / mode / consent screens) | **UI only** (local mock, not linked to real tracking) | none | On |
 | 7 | Location history / trail | **Not implemented** (only the `history_enabled` flag is sent) | none known | — |
 | 8 | SOS trigger / details / ack / resolve / active list | **API integrated** (always on in production) | 5 endpoints | Production: on. Development: demo (flag off) |
-| 9 | SOS live location (sender upload + member map) | **API integrated** (Android) · sharing card: automated tests only, phone test (step 3c) pending | 3 endpoints | As row 8 |
+| 9 | SOS live location (sender upload + member map) | **API integrated** (Android) · sharing card phone-tested on 2026-12-27 on two phones | 3 endpoints | As row 8 |
 | 10 | Push notifications (FCM, Android) | **API integrated** (device register) | `/devices/register`, `DELETE /devices/{id}` | On |
 | 11 | Notification inbox / unread / read | **API integrated behind flag** · **Needs verification** | 4 endpoints | Off |
 | 12 | Notification preferences sync | **API integrated behind flag** | 2 endpoints | Off (local prefs) |
@@ -103,7 +103,7 @@ Test result for the whole suite: 1392 passed / 22 skipped / 0 failed. `flutter a
 - **`SosSharingCard`** on the sender's own alert shows whether the location is reaching the circle, with **Stop sharing** (one alert, asks first), **Resume sharing**, **Share from this phone** (after a logout, a reinstall or on another phone) and a fix for permission, location off, registration and clock problems. Notices also on the sent screen, the Home banner and the location settings, and a Privacy Policy section. Details: `SOS_SENDER_ACTIVE_ALERT.md` §9.
 - **Active SOS list** (`ActiveSosScreen`, `GET /sos/active`, 2026-12-24): active alerts of all the user's circles, their own included. Opened from Notifications.
 - **Limits:** swiping the app away, a force stop or a reboot stops sharing until the app is reopened, and sharing can only start while the app is visible (Android). No offline queue. The server never deletes SOS positions, and a forgotten SOS never expires. Push depends on the backend FCM fix. iOS is not ready.
-- **Tested:** automated tests with fakes. The upload, normal sharing on the shared GPS stream and the member map endpoints were tested on phones by the developer. **Needs verification:** the sharing card and its Stop / Resume / "Share from this phone" flow are covered by automated tests only; the phone test of step 3c is still pending.
+- **Tested:** automated tests with fakes. The upload, normal sharing on the shared GPS stream and the member map endpoints were tested on phones by the developer. The sharing card and its Stop / Resume / "Share from this phone" flow were phone-tested on 2026-12-27 on two phones (step 3c). **Needs verification** on a phone: the cases listed as not covered in `SOS_SENDER_ACTIVE_ALERT.md` §9.7.
 - **Live-verified once [D: README, 2026-10-24]:** trigger 201, details 200, ack 200, resolve 200.
 - ~~**Gap:** `send()` never passes latitude/longitude; SOS location APIs 5–7 are not implemented~~ — closed: the trigger sends the location when a fix is ready (2026-12-07), and APIs 5–7 are integrated (2026-12-26).
 - In development with the flag off (the default), `/sos` is the local demo (`SosScreen`, `SosDemoController`, categories) and sends nothing.

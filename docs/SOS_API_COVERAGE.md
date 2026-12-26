@@ -91,7 +91,7 @@ S2–S4, L15 and L16 have no throttle of their own. On a 429 the upload waits fo
 | 5c. Active SOS list (2026-12-24) | Notifications → Active SOS → the alert | **S5** `GET /sos/active` | **Integrated and used [code]** |
 | 6. Open alert | Tap the push → Home → alert screen (killed state included) | **S2** `GET …/sos/{s}` | Integrated **[code]**; tap from a real backend push **unverified** **[docs]** |
 | 6b. Mark the inbox record read | On tap, if `data.notification_id` is present | **N3** | Off in production |
-| 7. Live SOS location | The sender's phone uploads its position while the SOS is active; members see it on a map (2026-12-26) | **L14** (sender), **L15/L16** (map) | **Integrated and used [code]**. The upload and the member map endpoints were tested on phones by the developer. The sharing card and its Stop / Resume / "Share from this phone" flow are covered by **automated tests only**; the phone test of step 3c is **still pending** |
+| 7. Live SOS location | The sender's phone uploads its position while the SOS is active; members see it on a map (2026-12-26) | **L14** (sender), **L15/L16** (map) | **Integrated and used [code]**. The upload and the member map endpoints were tested on phones by the developer. The sharing card and its Stop / Resume / "Share from this phone" flow were **phone-tested on 2026-12-27 on two phones** (step 3c; what was covered: `SOS_SENDER_ACTIVE_ALERT.md` §9.7) |
 | 8. Acknowledge | Receiver taps Acknowledge | **S3** | Integrated **[code]**, 200 verified live **[docs]** |
 | 9. Sender sees who acknowledged | — | **No API** (S2 has no acknowledger list) **[docs]** | Not possible |
 | 10. Resolve | Sender, owner or admin | **S4** | Integrated **[code]**, 200 verified live **[docs]** |

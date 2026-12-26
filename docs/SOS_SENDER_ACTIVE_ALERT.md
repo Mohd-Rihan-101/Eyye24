@@ -278,6 +278,14 @@ and `sos_location_remote_data_source_test.dart` in `test/features/sos/`; the
 shared GPS stream in `test/features/location/`. Fakes only.
 
 Tested on phones by the developer: the upload (step 3b), normal sharing on the
-shared GPS stream (step 3a) and the member map endpoints. The sharing card and
-its Stop / Resume / "Share from this phone" flow are covered by **automated
-tests only**; the phone test of step 3c is **still pending**.
+shared GPS stream (step 3a) and the member map endpoints.
+
+The sharing card (step 3c) was **phone-tested on 2026-12-27 on two phones**
+(sender on one, member on the other), and these passed: the sent-screen notice,
+the sharing card, the Home banner line, the Settings notice, Stop and Resume
+sharing, the member side going stale and recovering, GPS off and on, "Share
+from this phone" after logout and login, and resolve.
+
+Not part of that phone test: the permission-denied run, approximate location,
+larger font sizes, the privacy text, and the `settingsBlocked`, `cannotSend`,
+`deviceNotRegistered`, `checkClock` and `windowEnded` states.

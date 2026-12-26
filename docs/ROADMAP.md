@@ -62,7 +62,7 @@ Written 2026-12-21 after the read-only discovery (PUSH_DIAGNOSIS.md, BACKEND_MAP
 | 6.6 | "Your SOS" (Home banner, Notifications) is stored only on the phone | app | Rebuild it from `GET /sos/active` (`raised_by_me`). Until then, after a logout or on another phone the sender uses the Active SOS list |
 | 6.7 | Lost Phone: "Ring Phone" | app + backend | The button is disabled. The backend has ring routes; agree the contract first |
 | 6.8 | Backend tests for the three SOS location endpoints | backend | `SosThrottleTest` covers only rate limits. Missing: who may upload and read, 409 after resolve, repeated `event_uuid`, time limits, `is_stale` |
-| 6.9 | Phone test of the sharing card and its Stop / Resume / "Share from this phone" flow (step 3c, still pending) | app | Automated tests only so far. Two phones, a separate test account in a Test Circle; raise the SOS only from that account |
+| 6.9 | ~~Phone test of the sharing card and its Stop / Resume / "Share from this phone" flow (step 3c)~~ **Done 2026-12-27** on two phones | app | Not covered yet: permission denied, approximate location, larger font sizes and the other cases in `SOS_SENDER_ACTIVE_ALERT.md` §9.7. For those: two phones, a separate test account in a Test Circle; raise the SOS only from that account |
 | 6.10 | Google Play release | app | Foreground service (location) declaration, Data safety form (location, also during an SOS), privacy policy, a higher version code, AAB built with `dart_defines/production.json`, then Internal testing |
 | 6.11 | iOS | app | Not started for live SOS location: location permission texts, background location, Maps key, push (`FCM_IOS_SETUP.md`) |
 
@@ -71,7 +71,7 @@ Written 2026-12-21 after the read-only discovery (PUSH_DIAGNOSIS.md, BACKEND_MAP
 | Part | What works now |
 |---|---|
 | Members | Live map on the SOS Alert screen, "may be outdated" after about 2 minutes, "Location when raised", one Directions button |
-| Sender | The phone shares automatically during an own active SOS, at most every 15 s while moving and 55 s while still, for up to 24 hours from when it was raised. Stop, Resume and "Share from this phone" (automated tests only, phone test pending: 6.9) |
+| Sender | The phone shares automatically during an own active SOS, at most every 15 s while moving and 55 s while still, for up to 24 hours from when it was raised. Stop, Resume and "Share from this phone" (phone-tested on 2026-12-27 on two phones: 6.9) |
 | Notices | Sent screen, Home banner, location settings, Privacy Policy |
 | Backend | Separate rate limits: `sos-create`, `sos-active`, `sos-location`. Deployed to production since 2026-12-24 and verified there |
 
