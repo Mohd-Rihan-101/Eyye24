@@ -660,6 +660,38 @@ void main() {
       );
     });
 
+    test('safety alerts use the channel the server chose', () async {
+      final h = _Harness();
+      await h.start();
+      await h.signIn();
+
+      const cases = [
+        ({'type': 'safety_checkin_ring'}, AppNotificationChannel.checkInRing),
+        (
+          {'type': 'safety_check_missed', 'alert_level': 'loud'},
+          AppNotificationChannel.missedCheckIn,
+        ),
+        ({'type': 'safety_check_missed'}, AppNotificationChannel.general),
+        (
+          {'type': 'safety_check_missed', 'alert_level': 'other'},
+          AppNotificationChannel.general,
+        ),
+        // Only a missed check-in can be made loud this way.
+        (
+          {'type': 'safety_reminder_due', 'alert_level': 'loud'},
+          AppNotificationChannel.general,
+        ),
+      ];
+      for (final (index, (data, channel)) in cases.indexed) {
+        h.messaging.emitForeground(
+          PushMessage(messageId: 'safety-$index', title: 'T', data: data),
+        );
+        await pumpEventQueue();
+        expect(h.local.shown.last.channel, channel, reason: '$data');
+      }
+      expect(h.local.shown, hasLength(cases.length));
+    });
+
     test('sos_alert uses the SOS channel', () async {
       final h = _Harness();
       await h.start();

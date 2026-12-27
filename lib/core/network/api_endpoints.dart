@@ -118,6 +118,10 @@ abstract final class ApiEndpoints {
   /// `POST` JSON `{check_in_uuid}`: "I'm safe". Idempotent per uuid.
   static const String safetyReminderCheckIn = '$safetyReminder/check-in';
 
+  /// `GET` / `PATCH` JSON `{settings: {key: bool}}`: the signed-in user's
+  /// loud safety alert switches. Separate from [notificationPreferences].
+  static const String safetyAlertSettings = '$safetyReminder/alert-settings';
+
   // SOS (FCM-apis.txt APIs 10, 14-16; PROPOSED contract, behind
   // `EYYE24_SOS_API`).
 

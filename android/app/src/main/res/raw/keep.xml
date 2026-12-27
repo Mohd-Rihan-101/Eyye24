@@ -3,4 +3,4 @@
      settings), never from Java/Kotlin/XML, so release resource shrinking
      would otherwise remove it. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/eyye24_sos_alert" />
+    tools:keep="@raw/eyye24_sos_alert,@raw/eyye24_checkin_ring" />

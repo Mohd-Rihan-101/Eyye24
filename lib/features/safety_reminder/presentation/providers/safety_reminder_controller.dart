@@ -8,6 +8,7 @@ import '../../../../core/storage/local_store.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../location/presentation/providers/location_providers.dart';
+import '../../../notifications/presentation/providers/notification_providers.dart';
 import '../../data/safety_reminder_local_store.dart';
 import '../../data/safety_reminder_remote_data_source.dart';
 import '../../data/safety_reminder_repository.dart';
@@ -419,6 +420,7 @@ class SafetyReminderController extends AsyncNotifier<SafetyReminderState> {
     );
     try {
       final result = await _repository.sendCheckIn(userId, pending);
+      if (_isCurrent(userId)) unawaited(_clearCheckInRing());
       if (_isCurrent(userId)) {
         state = AsyncData(
           state.requireValue.copyWith(
@@ -492,6 +494,14 @@ class SafetyReminderController extends AsyncNotifier<SafetyReminderState> {
       }
       return _result(outcome, error);
     }
+  }
+
+  /// The check-in is recorded: stop the "check in now" ring on this phone.
+  /// Best effort; it never affects the check-in.
+  Future<void> _clearCheckInRing() async {
+    try {
+      await ref.read(localNotificationPresenterProvider).cancelCheckInRing();
+    } catch (_) {}
   }
 
   bool _isCurrent(int userId) =>

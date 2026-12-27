@@ -517,6 +517,10 @@ user's token and the server must refuse (`403`/`404`) one they may not see.
 
 ### 2.1 SOS sound and vibration (app side done 2026-10-25; backend change needed)
 
+Loud safety check-in alerts (2026-12-27) use two more channels,
+`eyye24_checkin_ring_v2` and `eyye24_missed_checkin_v2`: see
+[SAFETY_CHECKIN_RING.md](SAFETY_CHECKIN_RING.md).
+
 The app creates channel `eyye24_sos_alerts_v2` with its own sound
 (`res/raw/eyye24_sos_alert.wav`, ~1.3 s, played once) and an "SOS" Morse
 vibration (~3.3 s, once). Android fixes a channel's sound and vibration when

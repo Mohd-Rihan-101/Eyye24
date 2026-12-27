@@ -8,12 +8,14 @@ import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:eyye24_app/features/safety_reminder/presentation/providers/safety_alert_settings_controller.dart';
 import 'package:eyye24_app/features/settings/presentation/providers/app_preferences_controller.dart';
 import 'package:eyye24_app/features/settings/presentation/screens/notification_settings_screen.dart';
 
 import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../notifications/notification_test_doubles.dart';
+import '../safety_reminder/safety_reminder_test_doubles.dart';
 
 const _serverDefaults = {
   'family_invitation': false,
@@ -43,6 +45,11 @@ class _Harness {
         // Any real HTTP request would be recorded (and blocked) here.
         recordApiCalls(api),
         notificationPreferencesRemoteDataSourceProvider.overrideWithValue(remote),
+        // The separate loud-alert switches: feature off (see
+        // safety_alert_settings_test.dart).
+        safetyAlertSettingsRemoteDataSourceProvider.overrideWithValue(
+          FakeSafetyAlertSettingsRemote(),
+        ),
       ],
     );
     addTearDown(container.dispose);

@@ -23,6 +23,13 @@ const _due = {
   'due_at': '2026-12-21T22:00:00.000000Z',
 };
 
+const _ring = {
+  'type': 'safety_checkin_ring',
+  'notification_id': '503',
+  'recipient_user_id': '10',
+  'due_at': '2026-12-21T22:00:00.000000Z',
+};
+
 const _missed = {
   'type': 'safety_check_missed',
   'notification_id': '502',
@@ -31,6 +38,7 @@ const _missed = {
   'subject_user_id': '10',
   'due_at': '2026-12-21T22:00:00.000000Z',
   'location_shared': 'true',
+  // Records from before 2026-12-27 still hold coordinates.
   'latitude': '28.6139',
   'longitude': '77.209',
   'location_recorded_at': '2026-12-21T21:30:00.000000Z',
@@ -43,7 +51,11 @@ NotificationDestination _destination(Map<String, String> data) =>
     );
 
 void main() {
-  test('both wire types parse exactly, nothing looser', () {
+  test('the wire types parse exactly, nothing looser', () {
+    expect(
+      NotificationType.fromWire('safety_checkin_ring'),
+      NotificationType.safetyCheckInRing,
+    );
     expect(
       NotificationType.fromWire('safety_reminder_due'),
       NotificationType.safetyReminderDue,
@@ -70,6 +82,10 @@ void main() {
 
   test('inbox categories', () {
     expect(
+      AppNotificationCategory.fromType(NotificationType.safetyCheckInRing),
+      AppNotificationCategory.safetyReminder,
+    );
+    expect(
       AppNotificationCategory.fromType(NotificationType.safetyReminderDue),
       AppNotificationCategory.safetyReminder,
     );
@@ -91,6 +107,10 @@ void main() {
         ));
       },
     );
+
+    test('safety_checkin_ring: the same screen as the reminder', () {
+      expect(_destination(_ring), _destination(_due));
+    });
 
     test('safety_check_missed: Safe Circle with that circle on top, '
         'pointing out the member', () {
