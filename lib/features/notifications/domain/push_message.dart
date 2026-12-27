@@ -53,18 +53,20 @@ enum AppNotificationChannel {
   ),
 
   /// Rings this phone when its own user is about to miss a check-in. Plays
-  /// the phone's alarm sound at ALARM volume.
+  /// its own chime at ALARM volume. On `_v2`: `_v1` played the phone's alarm
+  /// sound, which was mistaken for a call. Phones that have `_v1` keep it
+  /// unused, like [legacySosAlertsChannelId].
   checkInRing(
-    id: 'eyye24_checkin_ring_v1',
+    id: 'eyye24_checkin_ring_v2',
     name: 'Check-in ring',
     description: 'Rings when you are about to miss your safety check-in.',
   ),
 
-  /// Loud alert when another circle member missed a check-in. Plays the
-  /// phone's alarm sound at NOTIFICATION volume, so silent mode and Do Not
-  /// Disturb still apply.
+  /// Loud alert when another circle member missed a check-in. Plays the same
+  /// chime as [checkInRing] but at NOTIFICATION volume, so silent mode and Do
+  /// Not Disturb still apply. On `_v2` for the same reason.
   missedCheckIn(
-    id: 'eyye24_missed_checkin_v1',
+    id: 'eyye24_missed_checkin_v2',
     name: 'Missed check-in alerts',
     description: 'Loud alert when a Safe Circle member misses a check-in.',
   );

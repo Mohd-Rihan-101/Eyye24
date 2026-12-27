@@ -54,8 +54,8 @@ void main() {
   ];
 
   const checkInRingVibration = [
-    0, 800, 400, 800, 400, 800, 400, 800, //
-    400, 800, 400, 800, 400, 800, 400, 800,
+    0, 200, 150, 200, 700, 200, 150, 200, //
+    700, 200, 150, 200, 700, 200, 150, 200,
   ];
 
   group('initialize', () {
@@ -66,8 +66,8 @@ void main() {
       expect(createdChannels().keys, {
         'eyye24_general',
         'eyye24_sos_alerts_v2',
-        'eyye24_checkin_ring_v1',
-        'eyye24_missed_checkin_v1',
+        'eyye24_checkin_ring_v2',
+        'eyye24_missed_checkin_v2',
       });
       expect(createdChannels().containsKey(legacySosAlertsChannelId), isFalse);
       expect(
@@ -101,38 +101,38 @@ void main() {
 
     // Android never lets an app change these after the channel exists on a
     // phone. If this test has to change, use a new channel id.
-    test('the check-in ring plays the phone alarm sound at alarm volume with '
-        'eight long pulses', () async {
+    test('the check-in ring plays its own chime at alarm volume with four '
+        'pairs of short pulses', () async {
       await FlutterLocalNotificationPresenter().initialize(onTap: (_) {});
 
-      final ring = createdChannels()['eyye24_checkin_ring_v1']!;
+      final ring = createdChannels()['eyye24_checkin_ring_v2']!;
       expect(ring['name'], 'Check-in ring');
       expect(ring['importance'], Importance.high.value);
       expect(ring['playSound'], isTrue);
-      expect(ring['sound'], 'content://settings/system/alarm_alert');
-      expect(ring['soundSource'], 1, reason: 'a URI, not a raw resource');
+      expect(ring['sound'], 'eyye24_checkin_ring');
+      expect(ring['soundSource'], 0, reason: 'a raw resource, not a URI');
       expect(ring['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
       expect(ring['enableVibration'], isTrue);
       expect(ring['vibrationPattern'], checkInRingVibration);
       expect(ring['bypassDnd'], isFalse);
     });
 
-    test('the missed check-in alert plays the phone alarm sound at '
-        'notification volume with three long pulses', () async {
+    test('the missed check-in alert plays the same chime at notification '
+        'volume with three short pulses', () async {
       await FlutterLocalNotificationPresenter().initialize(onTap: (_) {});
 
-      final missed = createdChannels()['eyye24_missed_checkin_v1']!;
+      final missed = createdChannels()['eyye24_missed_checkin_v2']!;
       expect(missed['name'], 'Missed check-in alerts');
       expect(missed['importance'], Importance.high.value);
       expect(missed['playSound'], isTrue);
-      expect(missed['sound'], 'content://settings/system/alarm_alert');
-      expect(missed['soundSource'], 1);
+      expect(missed['sound'], 'eyye24_checkin_ring');
+      expect(missed['soundSource'], 0, reason: 'a raw resource, not a URI');
       expect(
         missed['audioAttributesUsage'],
         AudioAttributesUsage.notification.value,
       );
       expect(missed['enableVibration'], isTrue);
-      expect(missed['vibrationPattern'], [0, 600, 400, 600, 400, 600]);
+      expect(missed['vibrationPattern'], [0, 250, 200, 250, 200, 250]);
       expect(missed['bypassDnd'], isFalse);
     });
 
@@ -159,6 +159,27 @@ void main() {
     expect(
       File('android/app/src/main/res/raw/keep.xml').readAsStringSync(),
       contains('@raw/eyye24_sos_alert'),
+    );
+  });
+
+  test('the check-in ring sound is a mono 16-bit WAV of 8 to 10 seconds and is '
+      'kept from release resource shrinking', () {
+    final bytes = File(
+      'android/app/src/main/res/raw/eyye24_checkin_ring.wav',
+    ).readAsBytesSync();
+    expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
+    expect(String.fromCharCodes(bytes.sublist(8, 12)), 'WAVE');
+    final header = ByteData.sublistView(bytes, 0, 44);
+    expect(header.getUint16(22, Endian.little), 1, reason: 'channels');
+    expect(header.getUint16(34, Endian.little), 16, reason: 'bits');
+    final seconds =
+        header.getUint32(40, Endian.little) /
+        header.getUint32(28, Endian.little);
+    expect(seconds, inInclusiveRange(8, 10));
+
+    expect(
+      File('android/app/src/main/res/raw/keep.xml').readAsStringSync(),
+      contains('@raw/eyye24_checkin_ring'),
     );
   });
 
@@ -197,7 +218,9 @@ void main() {
       expect((shown.arguments as Map)['id'], 0);
       final details = shownAndroidDetails();
       expect(details['tag'], 'safety_checkin_ring');
-      expect(details['channelId'], 'eyye24_checkin_ring_v1');
+      expect(details['channelId'], 'eyye24_checkin_ring_v2');
+      expect(details['sound'], 'eyye24_checkin_ring');
+      expect(details['vibrationPattern'], checkInRingVibration);
       expect(details['category'], AndroidNotificationCategory.alarm.name);
       expect(details['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
       final cancel = calls.singleWhere((c) => c.method == 'cancel');
