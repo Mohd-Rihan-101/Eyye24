@@ -19,6 +19,7 @@ import '../../../notifications/presentation/providers/push_notification_state.da
 import '../../../notifications/presentation/providers/server_notification_preferences_controller.dart';
 import '../../../notifications/presentation/utils/notification_time.dart';
 import '../../../notifications/presentation/widgets/debug_fcm_token_tile.dart'; // TEMPORARY
+import '../../../safety_reminder/presentation/widgets/safety_alert_settings_section.dart';
 import '../providers/app_preferences_controller.dart';
 
 /// Notification Preferences (docs/UI_UX_PLAN.md, Flow 13).
@@ -276,6 +277,8 @@ class NotificationSettingsScreen extends ConsumerWidget {
                       'they are synced with the server, switching a category '
                       'off does not stop those notifications from arriving.',
           ),
+          // Only the switches the server offers; nothing when there are none.
+          const SafetyAlertSettingsSection(),
           const SizedBox(height: 20),
           SettingsSection(
             children: [

@@ -53,14 +53,21 @@ void main() {
     300, 150, 100, 150, 100, 150,
   ];
 
+  const checkInRingVibration = [
+    0, 800, 400, 800, 400, 800, 400, 800, //
+    400, 800, 400, 800, 400, 800, 400, 800,
+  ];
+
   group('initialize', () {
-    test('creates the General channel and the versioned SOS channel, never '
+    test('creates the General, SOS and loud check-in channels, never '
         'the legacy SOS channel', () async {
       await FlutterLocalNotificationPresenter().initialize(onTap: (_) {});
 
       expect(createdChannels().keys, {
         'eyye24_general',
         'eyye24_sos_alerts_v2',
+        'eyye24_checkin_ring_v1',
+        'eyye24_missed_checkin_v1',
       });
       expect(createdChannels().containsKey(legacySosAlertsChannelId), isFalse);
       expect(
@@ -90,6 +97,43 @@ void main() {
         sos['channelAction'],
         AndroidNotificationChannelAction.createIfNotExists.index,
       );
+    });
+
+    // Android never lets an app change these after the channel exists on a
+    // phone. If this test has to change, use a new channel id.
+    test('the check-in ring plays the phone alarm sound at alarm volume with '
+        'eight long pulses', () async {
+      await FlutterLocalNotificationPresenter().initialize(onTap: (_) {});
+
+      final ring = createdChannels()['eyye24_checkin_ring_v1']!;
+      expect(ring['name'], 'Check-in ring');
+      expect(ring['importance'], Importance.high.value);
+      expect(ring['playSound'], isTrue);
+      expect(ring['sound'], 'content://settings/system/alarm_alert');
+      expect(ring['soundSource'], 1, reason: 'a URI, not a raw resource');
+      expect(ring['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
+      expect(ring['enableVibration'], isTrue);
+      expect(ring['vibrationPattern'], checkInRingVibration);
+      expect(ring['bypassDnd'], isFalse);
+    });
+
+    test('the missed check-in alert plays the phone alarm sound at '
+        'notification volume with three long pulses', () async {
+      await FlutterLocalNotificationPresenter().initialize(onTap: (_) {});
+
+      final missed = createdChannels()['eyye24_missed_checkin_v1']!;
+      expect(missed['name'], 'Missed check-in alerts');
+      expect(missed['importance'], Importance.high.value);
+      expect(missed['playSound'], isTrue);
+      expect(missed['sound'], 'content://settings/system/alarm_alert');
+      expect(missed['soundSource'], 1);
+      expect(
+        missed['audioAttributesUsage'],
+        AudioAttributesUsage.notification.value,
+      );
+      expect(missed['enableVibration'], isTrue);
+      expect(missed['vibrationPattern'], [0, 600, 400, 600, 400, 600]);
+      expect(missed['bypassDnd'], isFalse);
     });
 
     test('the General channel keeps the default sound and vibration', () async {
@@ -136,6 +180,28 @@ void main() {
       expect(details['importance'], Importance.max.value);
       expect(details['priority'], Priority.max.value);
       expect(details['category'], AndroidNotificationCategory.alarm.name);
+    });
+
+    test('the check-in ring uses the id and tag Firebase uses, so one cancel '
+        'removes it', () async {
+      final presenter = FlutterLocalNotificationPresenter();
+      await presenter.show(
+        id: 7,
+        channel: AppNotificationChannel.checkInRing,
+        title: 'Safety check-in needed',
+        payload: '{"type":"safety_checkin_ring"}',
+      );
+      await presenter.cancelCheckInRing();
+
+      final shown = calls.singleWhere((c) => c.method == 'show');
+      expect((shown.arguments as Map)['id'], 0);
+      final details = shownAndroidDetails();
+      expect(details['tag'], 'safety_checkin_ring');
+      expect(details['channelId'], 'eyye24_checkin_ring_v1');
+      expect(details['category'], AndroidNotificationCategory.alarm.name);
+      expect(details['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
+      final cancel = calls.singleWhere((c) => c.method == 'cancel');
+      expect(cancel.arguments, {'id': 0, 'tag': 'safety_checkin_ring'});
     });
 
     test('a general notification gets no SOS sound or vibration', () async {

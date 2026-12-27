@@ -6,7 +6,9 @@ import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/network/retry_policy.dart';
 import 'package:eyye24_app/features/location/data/connectivity_signal.dart';
 import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
+import 'package:eyye24_app/features/safety_reminder/data/safety_alert_settings_remote_data_source.dart';
 import 'package:eyye24_app/features/safety_reminder/data/safety_reminder_remote_data_source.dart';
+import 'package:eyye24_app/features/safety_reminder/domain/safety_alert_setting.dart';
 import 'package:eyye24_app/features/safety_reminder/domain/safety_reminder.dart';
 import 'package:eyye24_app/features/safety_reminder/presentation/providers/safety_reminder_controller.dart';
 
@@ -81,6 +83,40 @@ SafetyReminder serverReminder({
   lastCheckInAt: last,
   missedAlertSentAt: missedAlertSentAt,
 );
+
+/// Stand-in for `GET/PATCH /safety-reminder/alert-settings`: holds [values]
+/// like the server would. Empty (the default) = the features are off.
+class FakeSafetyAlertSettingsRemote
+    implements SafetyAlertSettingsRemoteDataSource {
+  FakeSafetyAlertSettingsRemote([this.values = const {}]);
+
+  Map<SafetyAlertSetting, bool> values;
+  Object? fetchError;
+  Object? updateError;
+  int fetchCount = 0;
+  final List<(SafetyAlertSetting, bool)> updates = [];
+
+  /// When set, each update waits for it before answering.
+  Completer<void>? updateGate;
+
+  @override
+  Future<Map<SafetyAlertSetting, bool>> fetch() async {
+    fetchCount++;
+    if (fetchError != null) throw fetchError!;
+    return values;
+  }
+
+  @override
+  Future<Map<SafetyAlertSetting, bool>> update(
+    SafetyAlertSetting setting,
+    bool enabled,
+  ) async {
+    updates.add((setting, enabled));
+    await updateGate?.future;
+    if (updateError != null) throw updateError!;
+    return values = {...values, setting: enabled};
+  }
+}
 
 /// Answers from [reminder] and records calls. Each call can be made to fail
 /// with [failFetch] / [failUpdate] / [failCheckIn] (a queue: one error per

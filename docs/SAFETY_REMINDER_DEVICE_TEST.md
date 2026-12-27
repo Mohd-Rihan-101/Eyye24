@@ -4,6 +4,8 @@ Prepared 2026-12-22 for a physical Android phone. Backend: `eyye24-Backend` (bra
 
 > **Do not commit** `android/app/src/debug/AndroidManifest.xml` (cleartext change) or `dart_defines/local_backend.local.json`. The define file is gitignored (`.gitignore:57`, `dart_defines/*.local.json`). The manifest change is not, so restore it when you are done (see Cleanup).
 
+> For the check-in ring and loud missed check-in alerts, use the phone test in [SAFETY_CHECKIN_RING.md](SAFETY_CHECKIN_RING.md).
+
 ## What is prepared
 
 | Item | State |

@@ -46,7 +46,7 @@ Android Maps key: `MAPS_API_KEY` in `android/local.properties` (git-ignored).
 | Notification inbox / prefs | Inbox **always on in production** (2026-12-17, branch `fix/sos-delivery`): SOS records first with server status, 45 s refresh while open, SOS-red Home bell. Prefs behind a flag. See `SOS_DELIVERY_INVESTIGATION.md` §7 |
 | Lost Phone | Device list behind flag. Track: a member's live location, with Directions in Google Maps. Ring missing |
 | Special Ring | Sample data only |
-| Safety Reminder | Uses the server (backend PR #1, app PR #13). Safety-check client unused |
+| Safety Reminder | Uses the server (backend PR #1, app PR #13). Check-in ring and loud missed alerts: [SAFETY_CHECKIN_RING.md](SAFETY_CHECKIN_RING.md) (branch `feature/safety-checkin-ring`, server flags off by default). Safety-check client unused |
 | Call/WhatsApp | Real active members of all circles (`GET /families/{id}/members`, 3 at a time, merged, 2-minute in-memory reuse). Opens the dialer / `wa.me` through `url_launcher`; never places a call. No sample data in any build. Branch `feature/real-family-contacts`, **not yet run on a phone**. See `FAMILY_CONTACTS_AUDIT.md` |
 | Screen Time | Android local only. iOS not in Xcode. No backend |
 | Subscription | Plans from `GET /plans`. **Production builds: Razorpay only** (backend key `rzp_test_` or `rzp_live_`; demo unreachable; test-mode texts only for a test key; 409 from create-order handled). Development: labelled demo by default, Razorpay test with `EYYE24_RAZORPAY_TEST`. `is_active` from `GET /subscriptions/current` is the only source of truth. Live work on branch `feature/razorpay-live`, uncommitted, **not yet run live**. See `RAZORPAY_TEST_INTEGRATION.md`, `RAZORPAY_AUDIT.md` |

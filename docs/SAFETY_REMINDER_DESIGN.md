@@ -2,6 +2,8 @@
 
 Read-only audit of `eyye24_app` and `eyye24-Backend` (`main` @ `22599f3`), 2026-12-21. No code was changed in either repo. Backend paths are relative to `eyye24-Backend/`; app paths are relative to `eyye24_app/`. Backend style follows [BACKEND_CONVENTIONS.md](BACKEND_CONVENTIONS.md) (Style B, "compact").
 
+> **Update 2026-12-27:** the ring before a missed check-in, loud circle alerts, quiet hours and the removal of coordinates from the push are in [SAFETY_CHECKIN_RING.md](SAFETY_CHECKIN_RING.md). Where this older design differs, that document applies.
+
 **Short version:** the screen is a UI mock with state in memory only. The backend has a one-method `SafetyCheckController` that saves a per-circle `safe` / `need_help` row and does nothing else: no push, no schedule, no reminder settings. The app has a client for it behind a compile-time flag that is off, and no screen calls it. Nothing in the backend runs on a schedule, and no queue worker is confirmed. Reminders and missed check-in alerts need new tables, three endpoints, one artisan command, a cron entry and a queue worker, on top of the FCM project fix that is already pending.
 
 ---

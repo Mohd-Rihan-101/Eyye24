@@ -6,7 +6,7 @@ import 'notification_payload.dart';
 /// single list of `data.type` values the backend has agreed to
 /// (docs/FCM_BACKEND_CONTRACT.md, SAFETY-REMINDER-APIs.txt). A received
 /// push becomes [familyInvitation], [sosAlert], [safetyReminder]
-/// (`safety_reminder_due`), [safetyCheckMissed] (`safety_check_missed`),
+/// (`safety_reminder_due`, `safety_checkin_ring`), [safetyCheckMissed] (`safety_check_missed`),
 /// [sosResolved] (`sos_resolved`), [sosAcknowledged] (`sos_acknowledged`) or
 /// [general]. [familyMemberJoined] is ready for the UI but nothing produces
 /// it until the backend defines its type — map it in [fromType] then.
@@ -32,6 +32,7 @@ enum AppNotificationCategory {
       NotificationType.familyInvitation => familyInvitation,
       NotificationType.sosAlert => sosAlert,
       NotificationType.safetyReminderDue => safetyReminder,
+      NotificationType.safetyCheckInRing => safetyReminder,
       NotificationType.safetyCheckMissed => safetyCheckMissed,
       NotificationType.sosResolved => sosResolved,
       NotificationType.sosAcknowledged => sosAcknowledged,

@@ -23,6 +23,7 @@ String resolveNotificationRoute(NotificationPayload payload) {
     NotificationType.familyInvitation => RoutePaths.safeCircle,
     NotificationType.sosAlert => RoutePaths.home,
     NotificationType.safetyReminderDue => RoutePaths.home,
+    NotificationType.safetyCheckInRing => RoutePaths.home,
     NotificationType.safetyCheckMissed => RoutePaths.safeCircle,
     NotificationType.sosResolved => RoutePaths.home,
     NotificationType.sosAcknowledged => RoutePaths.home,
@@ -42,7 +43,7 @@ typedef NotificationDestination = ({String route, String? pushed});
 ///  * with the SOS API on ([sosApiEnabled]), an SOS push — and an SOS update
 ///    (`sos_resolved`, `sos_acknowledged`) — opens Home with that alert's
 ///    detail screen on top;
-///  * `safety_reminder_due` opens Home with the Safety Reminder screen on
+///  * `safety_reminder_due` and `safety_checkin_ring` open Home with the Safety Reminder screen on
 ///    top (it loads the reminder with the user's token);
 ///  * `safety_check_missed` opens Safe Circle with that circle
 ///    (`data.family_id`) on top, pointing out the member who missed the
@@ -75,7 +76,8 @@ NotificationDestination resolveNotificationDestination(
       pushed: RoutePaths.familyInvitationsFor(invitationId),
     );
   }
-  if (payload.type == NotificationType.safetyReminderDue) {
+  if (payload.type == NotificationType.safetyReminderDue ||
+      payload.type == NotificationType.safetyCheckInRing) {
     return (route: route, pushed: RoutePaths.safetyReminder);
   }
   if (payload.type == NotificationType.safetyCheckMissed) {
