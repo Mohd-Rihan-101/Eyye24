@@ -19,6 +19,7 @@ import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
 import 'notification_test_doubles.dart';
+import '../../support/container_owner.dart';
 import '../../support/subscription_test_doubles.dart';
 
 /// System-notification taps end to end, as `main()` wires them: the push
@@ -66,7 +67,7 @@ class _App {
     // Same order as main(): start push handling, then the first frame.
     await container.read(pushNotificationControllerProvider.notifier).start();
     await tester.pumpWidget(
-      UncontrolledProviderScope(container: container, child: const EyyeApp()),
+      ContainerOwner(container: container, child: const EyyeApp()),
     );
   }
 
@@ -359,6 +360,38 @@ void main() {
       expect(app.location, '/sos/alerts/12/501');
       expect(find.text('This SOS has been resolved.'), findsOneWidget);
       expect(find.text('This SOS is active.'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('the sender taps sos_acknowledged while the alert is already '
+        'open: the 15 s refresh keeps running, and stops once closed', (
+      tester,
+    ) async {
+      final app = _App(sosApi: true);
+      app.sos.details = sosTestAlert(familyId: '12');
+      await app.launch(tester);
+      await app.finishSplash(tester);
+      app.container
+          .read(goRouterProvider)
+          .push(RoutePaths.sosAlertFor('12', '501'));
+      await tester.pumpAndSettle();
+
+      app.messaging.emitOpened(update('sos_acknowledged'));
+      await tester.pumpAndSettle();
+      expect(app.location, '/sos/alerts/12/501');
+      final calls = app.sos.detailCalls.length;
+
+      for (var i = 1; i <= 2; i++) {
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(app.sos.detailCalls, hasLength(calls + i));
+      }
+
+      app.container.read(goRouterProvider).pop();
+      await tester.pumpAndSettle();
+      final afterClose = app.sos.detailCalls.length;
+      await tester.pump(const Duration(minutes: 2));
+      expect(app.sos.detailCalls, hasLength(afterClose));
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

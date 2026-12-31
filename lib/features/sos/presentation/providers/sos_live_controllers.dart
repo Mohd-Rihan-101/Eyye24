@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/exceptions.dart';
@@ -8,6 +10,7 @@ import '../../domain/sos_alert.dart';
 import '../../domain/sos_backend_contract.dart';
 import '../../domain/sos_targets.dart';
 import 'own_active_sos_controller.dart';
+import 'sos_acknowledgement_events.dart';
 import 'sos_api_providers.dart';
 
 // State for the REAL SOS flow (every production build; `EYYE24_SOS_API` in
@@ -236,6 +239,8 @@ class SosAlertState {
     this.busy,
     this.actionError,
     this.acknowledged = false,
+    this.isRefreshing = false,
+    this.responsesError = false,
   });
 
   final SosAlert? alert;
@@ -251,6 +256,14 @@ class SosAlertState {
   /// beyond that.
   final bool acknowledged;
 
+  /// A background refresh of the loaded alert is in flight.
+  final bool isRefreshing;
+
+  /// The last refresh failed: what is shown may be out of date, so the
+  /// responses are reported as "could not check" (with Retry), never
+  /// guessed.
+  final bool responsesError;
+
   SosAlertState copyWith({
     SosAlert? alert,
     bool? isLoading,
@@ -261,6 +274,8 @@ class SosAlertState {
     String? actionError,
     bool clearActionError = false,
     bool? acknowledged,
+    bool? isRefreshing,
+    bool? responsesError,
   }) {
     return SosAlertState(
       alert: alert ?? this.alert,
@@ -269,6 +284,8 @@ class SosAlertState {
       busy: clearBusy ? null : (busy ?? this.busy),
       actionError: clearActionError ? null : (actionError ?? this.actionError),
       acknowledged: acknowledged ?? this.acknowledged,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
+      responsesError: responsesError ?? this.responsesError,
     );
   }
 }
@@ -286,11 +303,35 @@ class SosAlertController extends Notifier<SosAlertState> {
       'This SOS alert is no longer available to you. You may no longer be a '
       'member of this Safe Circle.';
 
+  /// How often the sender's open, active alert is reloaded (to show new
+  /// acknowledgements and a resolve made elsewhere).
+  static const Duration pollInterval = Duration(seconds: 15);
+
+  /// After failed reloads the gap doubles, up to this.
+  static const Duration maxPollInterval = Duration(minutes: 2);
+
+  Timer? _poll;
+  int _failures = 0;
+  bool _appActive = true;
+
+  /// Requests for the alert are numbered as they start. An answer to one
+  /// started before [_settledBy] is older than what is already known (a
+  /// newer answer, a confirmed resolve, lost access) and is discarded.
+  int _lastRequest = 0;
+  int _settledBy = 0;
+
   @override
   SosAlertState build() {
     ref.watch(authSessionProvider.select((s) => s.user?.id));
     final remote = ref.watch(sosRemoteDataSourceProvider);
     final session = _session = Object();
+    _stopPolling();
+    _failures = 0;
+    ref.onDispose(_stopPolling);
+    // An acknowledgement push / inbox record for this alert: reload now.
+    ref.listen(sosAcknowledgementEventsProvider, (_, event) {
+      if (event != null && event.key == key) unawaited(refresh());
+    });
     if (remote == null) return const SosAlertState(loadError: _unavailable);
     Future.microtask(() {
       if (!_isStale(session)) load();
@@ -301,10 +342,114 @@ class SosAlertController extends Notifier<SosAlertState> {
   bool _isStale(Object session) =>
       !ref.mounted || !identical(session, _session);
 
+  bool _isOutdated(int request) => request < _settledBy;
+
+  /// 403 / 404 for an alert shown until now, e.g. the user was removed from
+  /// the circle meanwhile: the alert and its location must not stay on
+  /// screen.
+  void _dropAlert() {
+    _settledBy = ++_lastRequest;
+    _stopPolling();
+    state = const SosAlertState(loadError: _accessLost);
+  }
+
+  /// Reloads the alert without replacing the screen: the polling tick, the
+  /// "could not check responses" Retry, app resume and an acknowledgement
+  /// signal. A failure keeps the alert and sets
+  /// [SosAlertState.responsesError], except lost access, which removes the
+  /// alert as in [load].
+  Future<void> refresh() async {
+    final remote = ref.read(sosRemoteDataSourceProvider);
+    if (remote == null || state.alert == null) return;
+    if (state.isRefreshing) return;
+    if (state.isLoading || state.busy != null) {
+      // An action or a load is in flight: it reports the new state; try
+      // again later.
+      _schedulePoll();
+      return;
+    }
+    final session = _session;
+    final request = ++_lastRequest;
+    _stopPolling();
+    state = state.copyWith(isRefreshing: true);
+    try {
+      final alert = await remote.fetchDetails(
+        familyId: key.familyId,
+        sosId: key.sosId,
+      );
+      if (_isStale(session)) return;
+      if (_isOutdated(request)) {
+        state = state.copyWith(isRefreshing: false);
+      } else {
+        _settledBy = request;
+        _failures = 0;
+        state = state.copyWith(
+          alert: alert,
+          isRefreshing: false,
+          responsesError: false,
+        );
+        _reportToOwnSos(alert);
+      }
+    } catch (e) {
+      if (_isStale(session)) return;
+      if (_isOutdated(request)) {
+        state = state.copyWith(isRefreshing: false);
+      } else if (isOwnSosGone(e)) {
+        ref.read(ownActiveSosProvider.notifier).reportGone(key);
+        _dropAlert();
+        return;
+      } else {
+        _failures++;
+        state = state.copyWith(isRefreshing: false, responsesError: true);
+      }
+      await _expireIfUnauthenticated(e);
+      if (_isStale(session)) return;
+    }
+    _schedulePoll();
+  }
+
+  /// The app went to the background (false) or came back (true). Polling
+  /// pauses meanwhile; coming back reloads at once.
+  void setAppActive(bool active) {
+    if (_appActive == active) return;
+    _appActive = active;
+    if (!active) {
+      _stopPolling();
+    } else {
+      unawaited(refresh());
+    }
+  }
+
+  void _stopPolling() {
+    _poll?.cancel();
+    _poll = null;
+  }
+
+  /// Polls only the sender's own alert while it is active, the app is in
+  /// the foreground and a screen shows it. Closing the last such screen
+  /// disposes this provider, which stops the timer; a screen never stops it
+  /// itself, as another one may show the same alert (a tapped notification).
+  void _schedulePoll() {
+    _stopPolling();
+    final alert = state.alert;
+    final userId = ref.read(authSessionProvider).user?.id;
+    if (!ref.mounted || !_appActive || alert == null || !alert.isActive) {
+      return;
+    }
+    if (userId == null || '$userId' != alert.triggeredBy) return;
+    var delay = pollInterval * (1 << (_failures < 4 ? _failures : 4));
+    if (delay > maxPollInterval) delay = maxPollInterval;
+    _poll = Timer(delay, () {
+      _poll = null;
+      unawaited(refresh());
+    });
+  }
+
   Future<void> load() async {
     final remote = ref.read(sosRemoteDataSourceProvider);
     if (remote == null) return;
     final session = _session;
+    final request = ++_lastRequest;
     state = state.copyWith(isLoading: true, clearLoadError: true);
     try {
       final alert = await remote.fetchDetails(
@@ -312,21 +457,38 @@ class SosAlertController extends Notifier<SosAlertState> {
         sosId: key.sosId,
       );
       if (_isStale(session)) return;
-      state = state.copyWith(alert: alert, isLoading: false);
+      if (_isOutdated(request)) {
+        state = state.copyWith(isLoading: false);
+        return;
+      }
+      _settledBy = request;
+      _failures = 0;
+      state = state.copyWith(
+        alert: alert,
+        isLoading: false,
+        responsesError: false,
+      );
       _reportToOwnSos(alert);
+      _schedulePoll();
     } catch (e) {
       if (_isStale(session)) return;
+      if (_isOutdated(request)) {
+        state = state.copyWith(isLoading: false);
+        await _expireIfUnauthenticated(e);
+        return;
+      }
       if (isOwnSosGone(e)) {
         ref.read(ownActiveSosProvider.notifier).reportGone(key);
         if (state.alert != null) {
-          // Shown until now, e.g. the user was removed from the circle
-          // meanwhile: the alert and its location must not stay on screen.
-          state = const SosAlertState(loadError: _accessLost);
+          _dropAlert();
           return;
         }
       }
       state = state.copyWith(
         isLoading: false,
+        // A failed pull to refresh: the alert stays, its responses may be
+        // out of date.
+        responsesError: state.alert != null,
         loadError: describeSosAlertError(
           e,
           fallback: 'Could not load this SOS alert.',
@@ -392,9 +554,17 @@ class SosAlertController extends Notifier<SosAlertState> {
         resolutionNote: note,
       );
       if (_isStale(session)) return;
-      state = state.copyWith(alert: alert.asResolved(), clearBusy: true);
+      // Anything asked before this may still say "active": discard it.
+      _settledBy = ++_lastRequest;
+      state = state.copyWith(
+        // Null when access was lost meanwhile: it stays off the screen.
+        alert: state.alert?.asResolved(),
+        clearBusy: true,
+        responsesError: false,
+      );
       // Confirmed by the server: the sender's banner and bell item go.
       ref.read(ownActiveSosProvider.notifier).forget(key);
+      _stopPolling();
     } catch (e) {
       if (_isStale(session)) return;
       state = state.copyWith(
@@ -417,18 +587,23 @@ class SosAlertController extends Notifier<SosAlertState> {
   /// what the action confirmed instead of replacing it with an error.
   Future<void> _reload(Object session) async {
     final remote = ref.read(sosRemoteDataSourceProvider);
-    if (remote == null || _isStale(session)) return;
+    if (remote == null || _isStale(session) || state.alert == null) return;
+    final request = ++_lastRequest;
     try {
       final alert = await remote.fetchDetails(
         familyId: key.familyId,
         sosId: key.sosId,
       );
       if (_isStale(session)) return;
-      state = state.copyWith(alert: alert);
-      _reportToOwnSos(alert);
+      if (!_isOutdated(request)) {
+        _settledBy = request;
+        state = state.copyWith(alert: alert, responsesError: false);
+        _reportToOwnSos(alert);
+      }
     } catch (_) {
       // Keep the confirmed state; pull to refresh retries.
     }
+    if (!_isStale(session)) _schedulePoll();
   }
 
   /// Keeps the sender's remembered alert (if this is one) in step with

@@ -1,3 +1,5 @@
+import 'sos_responses.dart';
+
 /// The SOS alert statuses the backend uses (FCM-apis.txt APIs 10, 14-16;
 /// the backend source sets only `active` and `resolved`).
 enum SosStatus {
@@ -36,6 +38,7 @@ class SosAlert {
     this.longitude,
     this.triggeredAt,
     this.resolvedAt,
+    this.responses,
   });
 
   final String sosId;
@@ -49,6 +52,10 @@ class SosAlert {
   final double? longitude;
   final DateTime? triggeredAt;
   final DateTime? resolvedAt;
+
+  /// Who has acknowledged, when the server says so; null = not available
+  /// (an older backend sends no acknowledgement fields).
+  final SosResponses? responses;
 
   bool get hasLocation => latitude != null && longitude != null;
 
@@ -66,6 +73,7 @@ class SosAlert {
     longitude: longitude,
     triggeredAt: triggeredAt,
     resolvedAt: resolvedAt,
+    responses: responses,
   );
 
   /// Throws [FormatException] for a missing or wrongly typed field — never
@@ -94,6 +102,7 @@ class SosAlert {
       longitude: longitude,
       triggeredAt: parseSosTime(json['triggered_at'], 'triggered_at'),
       resolvedAt: parseSosTime(json['resolved_at'], 'resolved_at'),
+      responses: SosResponses.tryParse(json),
     );
   }
 }

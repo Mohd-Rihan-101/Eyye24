@@ -32,6 +32,7 @@ import 'package:eyye24_app/features/sos/presentation/providers/sos_live_controll
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/widgets/own_sos_resume_checker.dart';
 
+import '../../support/container_owner.dart';
 import '../../support/demo_test_doubles.dart';
 import '../../support/subscription_test_doubles.dart';
 import '../auth/test_doubles.dart';
@@ -496,7 +497,7 @@ void main() {
       );
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp.router(
             theme: AppTheme.light,
@@ -523,7 +524,10 @@ void main() {
       expect(find.byKey(_ownKey), findsOneWidget);
       expect(find.text('Your SOS is active'), findsOneWidget);
       expect(
-        find.text('In The Smiths. Tap to open it and mark yourself safe.'),
+        find.text(
+          'Responses not available yet\n'
+          'In The Smiths. Tap to open it and mark yourself safe.',
+        ),
         findsOneWidget,
       );
 
@@ -674,7 +678,7 @@ void main() {
       );
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp.router(
             theme: AppTheme.light,
@@ -700,7 +704,7 @@ void main() {
       addTearDown(container.dispose);
       _signIn(container);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp(
             theme: AppTheme.light,

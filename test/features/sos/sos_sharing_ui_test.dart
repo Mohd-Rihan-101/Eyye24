@@ -26,6 +26,7 @@ import 'package:eyye24_app/features/sos/presentation/providers/sos_location_uplo
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_live_screen.dart';
 
+import '../../support/container_owner.dart';
 import '../../support/demo_test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../location/location_test_doubles.dart';
@@ -150,7 +151,7 @@ Future<void> _open(
     container.read(sosLocationUploadProvider.notifier).start();
   }
   await tester.pumpWidget(
-    UncontrolledProviderScope(
+    ContainerOwner(
       container: container,
       child: MaterialApp.router(
         theme: AppTheme.light,
@@ -695,6 +696,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.text(
+            'Responses not available yet\n'
             'In Test Circle. ${shown ? 'Your live location is being shared. ' : ''}'
             'Tap to open it and mark yourself safe.',
           ),

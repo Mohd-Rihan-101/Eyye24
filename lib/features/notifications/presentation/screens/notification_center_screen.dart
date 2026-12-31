@@ -156,7 +156,7 @@ class _NotificationCenterScreenState
                     padding: const EdgeInsets.only(bottom: 10),
                     child: NotificationListItem(
                       key: ValueKey('own-sos-${entry.record.sosId}'),
-                      notification: ownSosNotification(entry.record),
+                      notification: ownSosNotification(entry),
                       sosStatus: ownSosInboxStatus(entry.check),
                       onTap: () => context.push(
                         RoutePaths.sosAlertFor(
@@ -195,7 +195,9 @@ class _NotificationCenterScreenState
 /// The user's own remembered SOS as a list entry, shown with the same
 /// [NotificationListItem] as an inbox SOS. Read (no unread dot): it is the
 /// user's own alert, not something new to them.
-AppNotification ownSosNotification(OwnActiveSos record) {
+AppNotification ownSosNotification(OwnActiveSosEntry entry) {
+  final record = entry.record;
+  final line = entry.responseLine;
   final circle = record.circleName;
   return AppNotification(
     id: 'own-sos-${record.familyId}-${record.sosId}',
@@ -203,7 +205,9 @@ AppNotification ownSosNotification(OwnActiveSos record) {
     title: circle == null
         ? 'You raised an SOS'
         : 'You raised an SOS in $circle',
-    message: 'Tap to open it and mark yourself safe.',
+    message: line == null
+        ? 'Tap to open it and mark yourself safe.'
+        : '$line. Tap to open it and mark yourself safe.',
     receivedAt: record.triggeredAt.toLocal(),
     isRead: true,
   );

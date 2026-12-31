@@ -134,7 +134,10 @@ class HomeAlertBanners extends ConsumerWidget {
     final more = own.length > 1
         ? ' You have ${own.length} SOS alerts that may still be open.'
         : '';
-    return '$where${location}Tap to open it and mark yourself safe.$more';
+    final line = own.first.responseLine;
+    final responses = line == null ? '' : '$line\n';
+    return '$responses$where$location'
+        'Tap to open it and mark yourself safe.$more';
   }
 
   /// Fixed text for the most important problem.

@@ -20,6 +20,7 @@ import 'package:eyye24_app/main.dart';
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
 import '../sos/sos_test_doubles.dart';
+import '../../support/container_owner.dart';
 import '../../support/subscription_test_doubles.dart';
 
 /// Tapping a card in the Notification Center, through the REAL router and
@@ -51,7 +52,7 @@ Future<ProviderContainer> _openNotificationCenter(
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
-    UncontrolledProviderScope(container: container, child: const EyyeApp()),
+    ContainerOwner(container: container, child: const EyyeApp()),
   );
   await tester.pump(const Duration(milliseconds: 2300)); // Splash
   await tester.pumpAndSettle();

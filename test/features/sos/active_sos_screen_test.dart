@@ -276,6 +276,25 @@ void main() {
     expect(sos.activeCalls, 3);
   });
 
+  testWidgets('a lower ack_count than before (a member left) is shown as is', (
+    tester,
+  ) async {
+    sos.active = [_alert(ackCount: 2)];
+    await _pump(tester);
+    expect(find.text('2 acknowledged'), findsOneWidget);
+
+    sos.active = [_alert(ackCount: 1)];
+    await tester.pump(activeSosRefreshInterval);
+    await tester.pumpAndSettle();
+    expect(find.text('1 acknowledged'), findsOneWidget);
+    expect(find.text('2 acknowledged'), findsNothing);
+
+    sos.active = [_alert()];
+    await tester.pump(activeSosRefreshInterval);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('acknowledged'), findsNothing);
+  });
+
   testWidgets('a 401 signs the user out; a 403 does not', (tester) async {
     for (final (status, signedIn) in [(403, true), (401, false)]) {
       sos.activeError = UnauthorizedException('no', statusCode: status);

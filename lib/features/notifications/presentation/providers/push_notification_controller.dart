@@ -12,6 +12,7 @@ import '../../data/device_token_remote_data_source.dart';
 import '../../data/sos_push_fallback.dart';
 import '../../domain/notification_payload.dart';
 import '../../domain/push_message.dart';
+import '../../../sos/presentation/providers/sos_acknowledgement_events.dart';
 import '../notification_tap_router.dart';
 import 'notification_center_controller.dart';
 import 'notification_providers.dart';
@@ -480,6 +481,12 @@ class PushNotificationController extends Notifier<PushNotificationState> {
 
     final messageId = message.messageId;
     if (messageId != null && !_handledMessageIds.add(messageId)) return;
+
+    // Someone acknowledged this user's SOS: the open alert and the Home
+    // banner ask the server again (nothing in the push is shown as proof).
+    if (payload.type == NotificationType.sosAcknowledged) {
+      ref.read(sosAcknowledgementEventsProvider.notifier).report(payload);
+    }
 
     if (!message.hasNotification) {
       // Data-only: nothing to display, except an SOS, which is shown on the

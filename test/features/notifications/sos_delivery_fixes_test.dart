@@ -313,20 +313,38 @@ void main() {
         ),
         isFalse,
       );
-      for (final type in ['sos_resolved', 'sos_acknowledged']) {
-        expect(
-          await showDataOnlySosFallback(
-            PushMessage(
-              data: {'type': type, 'sos_id': '24', 'family_id': '29'},
-            ),
-            local,
+      expect(
+        await showDataOnlySosFallback(
+          const PushMessage(
+            data: {'type': 'sos_resolved', 'sos_id': '24', 'family_id': '29'},
           ),
-          isFalse,
-          reason: type,
-        );
-      }
+          local,
+        ),
+        isFalse,
+      );
       expect(await showDataOnlySosFallback(_dataOnlySos(), local), isTrue);
       expect(local.shown, hasLength(1));
+    });
+
+    test('a data-only sos_acknowledged is shown on the general channel, never '
+        'as an emergency', () async {
+      final local = FakeLocalNotificationPresenter();
+      expect(
+        await showDataOnlySosFallback(
+          const PushMessage(
+            data: {
+              'type': 'sos_acknowledged',
+              'sos_id': '24',
+              'family_id': '29',
+            },
+          ),
+          local,
+        ),
+        isTrue,
+      );
+      expect(local.shown.single.channel, AppNotificationChannel.general);
+      expect(local.shown.single.title, sosAcknowledgedFallbackTitle);
+      expect(local.shown.single.body, sosAcknowledgedFallbackBody);
     });
   });
 

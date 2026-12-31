@@ -9,6 +9,7 @@ import '../../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../auth/presentation/providers/logout_hooks.dart';
 import '../../domain/own_active_sos.dart';
 import '../../domain/sos_alert.dart';
+import 'sos_acknowledgement_events.dart';
 import 'sos_api_providers.dart';
 
 /// The SOS alerts the signed-in user raised that may still be active,
@@ -59,6 +60,14 @@ class OwnActiveSosController extends Notifier<List<OwnActiveSosEntry>> {
       _logoutHookAdded = true;
       ref.read(logoutHooksProvider).add(_forgetBeforeLogout);
     }
+    // Someone acknowledged one of these alerts: ask the server now (the
+    // banner and Notifications show the new responses).
+    ref.listen(sosAcknowledgementEventsProvider, (_, event) {
+      if (event == null || !_tracks(event.key)) return;
+      // Even one confirmed moments ago: this is news from the server.
+      _confirmedAt.remove(event.key);
+      unawaited(recheck(force: true));
+    });
     if (userId != null) {
       Future.microtask(() => _restore(session, userId));
     }
@@ -134,7 +143,12 @@ class OwnActiveSosController extends Notifier<List<OwnActiveSosEntry>> {
     final key = (familyId: alert.familyId, sosId: alert.sosId);
     if (!_tracks(key)) return;
     if (alert.isActive) {
-      _setCheck(key, OwnSosCheck.active);
+      state = [
+        for (final entry in state)
+          entry.record.key == key
+              ? entry.withServerAnswer(alert.responses)
+              : entry,
+      ];
     } else {
       forget(key);
     }

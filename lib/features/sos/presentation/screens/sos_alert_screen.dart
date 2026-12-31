@@ -23,6 +23,7 @@ import '../providers/sos_live_location_controller.dart';
 import '../providers/sos_location_upload_controller.dart';
 import '../widgets/sos_layout.dart';
 import '../widgets/sos_live_location_section.dart';
+import '../widgets/sos_responses_section.dart';
 import '../widgets/sos_sharing_card.dart';
 
 /// How often the sender's location is re-fetched while the alert is active,
@@ -43,6 +44,10 @@ const sosLocationRefreshInterval = Duration(seconds: 20);
 /// ([sosLiveLocationProvider]), refreshed like Lost Phone's Track screen:
 /// only in the foreground and while visible, at once on return, and never
 /// after the alert is resolved or the screen is closed.
+///
+/// The sender also sees who has acknowledged, reloaded every
+/// [SosAlertController.pollInterval] by the controller. The same lifecycle
+/// listener pauses it in the background and reloads it on return.
 class SosAlertScreen extends ConsumerStatefulWidget {
   const SosAlertScreen({
     super.key,
@@ -72,6 +77,7 @@ class _SosAlertScreenState extends ConsumerState<SosAlertScreen> {
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         final foreground = state == AppLifecycleState.resumed;
+        ref.read(sosAlertProvider(_key).notifier).setAppActive(foreground);
         if (foreground && !_foreground && _visible) _refreshLocation();
         _foreground = foreground;
       },
@@ -245,6 +251,17 @@ class _AlertDetails extends ConsumerWidget {
                   raisedByMe: raisedByMe,
                   acknowledged: state.acknowledged,
                 ),
+                // Who has acknowledged: only for the member who raised it.
+                if (raisedByMe) ...[
+                  const SizedBox(height: 12),
+                  SosResponsesSection(
+                    alert: alert,
+                    isRefreshing: state.isRefreshing,
+                    hasError: state.responsesError,
+                    onRetry: controller.refresh,
+                    myUserId: '$userId',
+                  ),
+                ],
                 if (state.actionError != null) ...[
                   const SizedBox(height: 12),
                   Semantics(

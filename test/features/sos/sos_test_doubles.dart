@@ -42,6 +42,10 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   SosAlert details = sosTestAlert();
   Object? detailsError;
 
+  /// When set, `fetchDetails` decides its answer at once but delivers it only
+  /// when this completes (a slow connection: the answer arrives late).
+  Completer<void>? detailsGate;
+
   /// Per-alert answers for `fetchDetails`, checked before [detailsError] /
   /// [details] (several alerts with different statuses).
   final Map<String, SosAlert> detailsById = {};
@@ -89,10 +93,12 @@ class FakeSosRemoteDataSource implements SosRemoteDataSource {
   }) async {
     detailCalls.add(sosId);
     alertFamilyIds.add(familyId);
-    final byIdError = detailsErrorById[sosId];
-    if (byIdError != null) throw byIdError;
-    if (detailsError != null) throw detailsError!;
-    return detailsById[sosId] ?? details;
+    final error = detailsErrorById[sosId] ?? detailsError;
+    final answer = detailsById[sosId] ?? details;
+    final gate = detailsGate;
+    if (gate != null) await gate.future;
+    if (error != null) throw error;
+    return answer;
   }
 
   @override

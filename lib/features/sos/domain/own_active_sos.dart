@@ -1,3 +1,5 @@
+import 'sos_responses.dart';
+
 /// An SOS that the signed-in user raised and that may still be active,
 /// remembered on this device so the sender can always get back to it.
 ///
@@ -83,11 +85,24 @@ enum OwnSosCheck {
 }
 
 class OwnActiveSosEntry {
-  const OwnActiveSosEntry(this.record, this.check);
+  const OwnActiveSosEntry(this.record, this.check, {this.responses});
 
   final OwnActiveSos record;
   final OwnSosCheck check;
 
+  /// Who has acknowledged, from the last SOS Details answer. Memory only
+  /// (never saved); null = not available.
+  final SosResponses? responses;
+
   OwnActiveSosEntry withCheck(OwnSosCheck check) =>
-      OwnActiveSosEntry(record, check);
+      OwnActiveSosEntry(record, check, responses: responses);
+
+  /// The short responses line for the banner and Notifications ("No one
+  /// has acknowledged yet", "1 of 3 acknowledged", ...); null until the
+  /// server answered (checking / could not check).
+  String? get responseLine =>
+      check == OwnSosCheck.active ? sosResponsesShort(responses) : null;
+
+  OwnActiveSosEntry withServerAnswer(SosResponses? responses) =>
+      OwnActiveSosEntry(record, OwnSosCheck.active, responses: responses);
 }
