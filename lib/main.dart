@@ -13,6 +13,8 @@ import 'features/location/presentation/providers/location_tracking_controller.da
 import 'features/notifications/data/firebase_background_handler.dart';
 import 'features/notifications/presentation/providers/push_notification_controller.dart';
 import 'features/notifications/presentation/widgets/inbox_resume_refresher.dart';
+import 'features/sos/presentation/providers/sos_api_providers.dart';
+import 'features/sos/presentation/providers/sos_location_upload_controller.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -35,6 +37,13 @@ Future<void> main() async {
   // still enabled on the server, resumes it.
   if (container.read(locationApiEnabledProvider)) {
     container.read(locationTrackingControllerProvider.notifier).start();
+  }
+  // While an SOS this user raised is active, its Safe Circle gets their
+  // position, whether or not normal sharing is on. Listened to for the life
+  // of the app: Riverpod pauses a provider that nothing listens to any more.
+  if (container.read(sosApiEnabledProvider)) {
+    container.listen(sosLocationUploadProvider, (_, _) {});
+    container.read(sosLocationUploadProvider.notifier).start();
   }
   runApp(
     UncontrolledProviderScope(container: container, child: const EyyeApp()),

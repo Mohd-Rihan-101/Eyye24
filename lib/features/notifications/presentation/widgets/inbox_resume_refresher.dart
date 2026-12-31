@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/notification_center_controller.dart';
 import '../providers/push_notification_controller.dart';
+import '../../../safety_reminder/presentation/providers/safety_reminder_controller.dart';
 
 /// Reloads the notification inbox and unread count, and re-reads the
-/// phone's notification settings, when the app returns to
+/// phone's notification settings (and the Safety Reminder, when loaded),
+/// when the app returns to
 /// the foreground ([NotificationCenterController.refreshOnResume]: server
 /// list only, throttled). With the inbox API off this does nothing.
 ///
@@ -32,6 +34,12 @@ class _InboxResumeRefresherState extends ConsumerState<InboxResumeRefresher> {
         // The user may have changed notification settings meanwhile (no
         // prompt, no server call; a no-op before push setup has started).
         ref.read(pushNotificationControllerProvider.notifier).refreshDeliveryHealth();
+        // Safety Reminder: the server's status may have moved on (due /
+        // missed) and a queued check-in can go out now. Only when already
+        // loaded, so resuming never starts a request for a signed-out app.
+        if (ref.exists(safetyReminderProvider)) {
+          ref.read(safetyReminderProvider.notifier).refreshOnResume();
+        }
       },
     );
   }

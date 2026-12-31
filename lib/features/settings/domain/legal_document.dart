@@ -44,13 +44,24 @@ enum LegalDocument {
         'What we collect',
         'Your mobile number, profile details (name, age group, gender, '
             'relationship, optional photo), your Safe Circle memberships '
-            'and, once location sharing is on, your device location.',
+            'and, once location sharing is on or while an SOS you raised is '
+            'active, your device location.',
       ),
       (
         'Location data',
-        'Location is shared only with members of your Safe Circle, '
-            'according to the tracking mode you choose. The requirements '
-            'specify that location history is kept for 12 hours.',
+        'With normal location sharing, your location is shared only with '
+            'members of your Safe Circle, according to the tracking mode '
+            'you choose. The requirements specify that the location history '
+            'of normal sharing is kept for 12 hours.',
+      ),
+      (
+        'Location during an SOS',
+        'While an SOS you raised is active, your phone shares its live '
+            'location with the Safe Circle you alerted, even if normal '
+            'location sharing is off, for up to 24 hours at a time. During '
+            'the active SOS it is visible only to members of that Safe '
+            'Circle. You can stop sharing in the alert at any time without '
+            'ending the SOS.',
       ),
       (
         'Notifications',

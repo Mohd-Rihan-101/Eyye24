@@ -78,6 +78,21 @@ AppNotification _sos({
   ),
 );
 
+/// A `sos_resolved` / `sos_acknowledged` record (`SosNotifier`).
+AppNotification _update(int id, String type, String title) =>
+    parseServerNotification({
+      ..._liveSosRecord(id: id),
+      'type': type,
+      'title': title,
+      'body': 'Body $id',
+      'data': {
+        'type': type,
+        'sos_id': '24',
+        'family_id': '29',
+        'notification_id': '$id',
+      },
+    });
+
 AppNotification _general(int id, {DateTime? at}) => AppNotification(
   id: '$id',
   category: AppNotificationCategory.general,
@@ -276,6 +291,23 @@ void main() {
       expect(c.read(unreadActiveSosCountProvider), 0);
     });
 
+    test('SOS updates are never checked and never count as an active SOS, '
+        'even while that alert is active', () async {
+      final sos = FakeSosRemoteDataSource()..detailsById['24'] = _alert('24');
+      final updates = [
+        _update(51, 'sos_resolved', 'SOS resolved'),
+        _update(50, 'sos_acknowledged', 'SOS acknowledged'),
+      ];
+      final c = await _signedIn(
+        history: FakeNotificationHistoryRemoteDataSource(updates),
+        sos: sos,
+      );
+      expect(updates.map(inboxSosKey), everyElement(isNull));
+      expect(sos.detailCalls, isEmpty);
+      expect(c.read(inboxSosStatusProvider), isEmpty);
+      expect(c.read(unreadActiveSosCountProvider), 0);
+    });
+
     test('checks at most the 5 newest SOS records, one alert once', () async {
       final sos = FakeSosRemoteDataSource();
       final history = FakeNotificationHistoryRemoteDataSource([
@@ -453,6 +485,44 @@ void main() {
       );
       expect(sos.acknowledgeCalls, isEmpty);
       expect(history.calls, isEmpty, reason: 'nothing read without a tap');
+    });
+
+    testWidgets('SOS updates sit under "Other notifications" with their own '
+        'icon and label, not urgent; a tap opens the alert and marks the '
+        'record read once', (tester) async {
+      final sos = FakeSosRemoteDataSource()
+        ..detailsById['24'] = _alert('24', active: false);
+      final history = FakeNotificationHistoryRemoteDataSource([
+        _update(51, 'sos_resolved', 'SOS resolved'),
+        _update(50, 'sos_acknowledged', 'SOS acknowledged'),
+        _sos(id: 40),
+      ]);
+      final c = await _app(tester, history: history, sos: sos);
+      await _openNotifications(tester, c);
+
+      final other = tester.getTopLeft(find.text('Other notifications')).dy;
+      for (final (id, icon) in [
+        ('51', Icons.check_circle_rounded),
+        ('50', Icons.done_all_rounded),
+      ]) {
+        final card = find.byKey(ValueKey(id));
+        Finder inCard(Finder matching) =>
+            find.descendant(of: card, matching: matching);
+        expect(tester.getTopLeft(card).dy, greaterThan(other));
+        expect(inCard(find.byIcon(icon)), findsOneWidget);
+        expect(inCard(find.textContaining('SOS update · ')), findsOneWidget);
+        expect(inCard(find.text('URGENT')), findsNothing);
+        expect(inCard(find.text('Resolved')), findsNothing);
+      }
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('40'))).dy,
+        lessThan(other),
+      );
+
+      await tester.tap(find.text('SOS resolved'));
+      await tester.pumpAndSettle();
+      expect(_location(c), '/sos/alerts/29/24');
+      expect(history.calls, ['read:51']);
     });
 
     testWidgets('without SOS records the list has no section headings', (

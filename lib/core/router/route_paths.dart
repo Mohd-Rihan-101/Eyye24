@@ -33,6 +33,16 @@ abstract final class RoutePaths {
   static const String familyCreate = '/family/create';
   static const String familyInvite = '/family/invite';
   static const String familyDashboard = '/family/dashboard';
+
+  /// [familyDashboard] for one family by URL (`family_id`), e.g. from a
+  /// tapped notification, where `extra` cannot be used. The optional
+  /// `missed_user_id` points out the member who missed a safety check-in.
+  static String familyDashboardFor(
+    String familyId, {
+    String? missedCheckInUserId,
+  }) =>
+      '$familyDashboard?family_id=${Uri.encodeQueryComponent(familyId)}'
+      '${missedCheckInUserId == null ? '' : '&missed_user_id=${Uri.encodeQueryComponent(missedCheckInUserId)}'}';
   static const String familyMemberDetail = '/family/member';
 
   /// Owner/Admin screens of one family; `extra` is the family ID.
@@ -85,8 +95,16 @@ abstract final class RoutePaths {
   /// backend yet). Pushed on top of the shell, not bottom-nav tabs.
   static const String specialRing = '/special-ring';
   static const String lostPhone = '/lost-phone';
+
+  /// One member's live location, pushed from Lost Phone. The member is the
+  /// route's `extra` (a `FamilyContact`).
+  static const String lostPhoneTrack = '$lostPhone/track';
   static const String contactCall = '/contact/call';
   static const String contactWhatsApp = '/contact/whatsapp';
+
+  /// Safety Reminder settings and check-in (server-backed:
+  /// `GET/PUT /safety-reminder`). Also opened by a `safety_reminder_due`
+  /// notification, on top of Home.
   static const String safetyReminder = '/safety-reminder';
 
   /// Screen Time dashboard, from Home Quick Actions. Android: Usage Access;
@@ -100,6 +118,10 @@ abstract final class RoutePaths {
   /// SOS flow, opened from Home: the local demo, or the real alert when
   /// `EYYE24_SOS_API` is on.
   static const String sos = '/sos';
+
+  /// The active SOS alerts of all the user's Safe Circles, opened from the
+  /// Notification Center when the SOS API is on.
+  static const String sosActive = '/sos/active';
 
   /// One SOS alert (details / acknowledge / resolve). Only reachable when
   /// `EYYE24_SOS_API` is on.

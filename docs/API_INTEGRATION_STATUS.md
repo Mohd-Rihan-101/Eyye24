@@ -1,6 +1,6 @@
 # EYYE24 — API Integration Status
 
-Audit date: 2026-11-29. Source of truth for paths: `lib/core/network/api_endpoints.dart` **[V]**. Contract status and live results come from the project docs cited **[D]**. Nothing here is invented. Where a response shape is not documented, this says so.
+Audit date: 2026-11-29 (SOS rows updated 2026-12-26). Source of truth for paths: `lib/core/network/api_endpoints.dart` **[V]**. Contract status and live results come from the project docs cited **[D]**. Nothing here is invented. Where a response shape is not documented, this says so.
 
 ## 1. Basics [V]
 
@@ -103,6 +103,12 @@ Response bodies for location endpoints are **not documented beyond field names**
 | GET | `/families/{id}/sos/{sosId}` | — | PROD / FLAG | **LV** 200 |
 | POST | `/families/{id}/sos/{sosId}/acknowledge` | `{}` | PROD / FLAG | **LV** 200 |
 | POST | `/families/{id}/sos/{sosId}/resolve` | `{resolution_note?}` | PROD / FLAG | **LV** 200 |
+| GET | `/sos/active` | — | PROD / FLAG (Active SOS list, 2026-12-24) | — |
+| POST | `/families/{id}/sos/{sosId}/locations` | `{device_id, event_uuid, latitude, longitude, accuracy, recorded_at}` | PROD / FLAG. **Sender upload** (2026-12-26) | Tested on phones by the developer |
+| GET | `/families/{id}/sos/{sosId}/locations?page=` | — | PROD / FLAG. **Live map**: newest position only (2026-12-24) | as above |
+| GET | `/families/{id}/sos/{sosId}/tracking-status` | — | PROD / FLAG. **Live map**: freshness, every 20 s (2026-12-24) | as above |
+
+SOS rate limits on the backend, per user, each with its own counter: `sos-create` 10/min, `sos-active` 60/min, `sos-location` 120/min (upload). Deployed to production since 2026-12-24 and verified there. Request, response and access rules: `SOS_API_COVERAGE.md` §1.2 and §1.4.
 
 ### Plans and Subscription / Razorpay (test, and live in production builds; VERIFIED contract 2026-12-01/05; see `RAZORPAY_AUDIT.md`, `RAZORPAY_TEST_INTEGRATION.md`)
 | Method | Path | Request → response | Status | Live |
@@ -119,12 +125,12 @@ Still unknown (parsed only in `lib/features/subscription/domain/payment_backend_
 
 **Integrated in the default build:** Auth (5), Profile (1), Family (21), Location (11), device register/delete (2). Total: 40 endpoints.
 **Integrated in the default build (subscription):** `GET /plans` (1).
-**Integrated behind flags:** inbox (4), preferences (2), device list (1), safety check (1, no UI), Razorpay (4). SOS (4) is always on in production builds (2026-12-07).
+**Integrated behind flags:** inbox (4), preferences (2), device list (1), safety check (1, no UI), Razorpay (4). SOS (4) is always on in production builds (2026-12-07), and so are the active SOS list (1) and SOS location (3) (2026-12-26).
 
 **Missing APIs (no contract found in repo; ask the backend team):**
 1. **Location history / trail** for normal tracking. Only `history_enabled` exists.
-2. **SOS location APIs 5–7** (upload SOS location, SOS trail, SOS tracking status). Requests exist in the Phases 2&3 Postman collection, which is not in the repo and has no example responses.
-3. **Special Ring / Lost Phone actions** (ring a device, locate a device).
+2. ~~**SOS location APIs 5–7**~~ (upload SOS location, SOS trail, SOS tracking status) — now integrated (2026-12-26), with the contract taken from the backend code. Still missing on the server: deleting old SOS positions, and ending a forgotten SOS.
+3. **Special Ring / Lost Phone actions** (ring a device, locate a device). The backend now has ring routes (`/families/{family}/ring`); the app does not use them (`ROADMAP.md` §6).
 4. **Safety Reminder** settings/scheduling. Safety check exists, but what `need_help` triggers is unknown.
 5. ~~Plans list / pricing~~ — now `GET /plans` (2026-12-01).
 6. **Subscription/payment: unknown response shapes** — verify-payment success body, payment status values after `pending`, the active `subscription` object, renewal/expiry rules (see the questions in `RAZORPAY_AUDIT.md`).
@@ -141,7 +147,8 @@ Still unknown (parsed only in `lib/features/subscription/domain/payment_backend_
 | `/verify-payment` 422 has no `success` key (Laravel default); parsed safely by `mapDioException` | RAZORPAY_AUDIT.md |
 | `GET /notifications` earlier returned 500 (`App\Model\UserNotification` not found). Now 200 but always empty, because the backend does not create inbox records (e.g. for invitations) | FCM_BACKEND_CONTRACT §3, §4.1 |
 | Family invitation creates no `user_notifications` record and sends no push to the invitee | FCM_BACKEND_CONTRACT §4 |
-| Backend FCM sends no `android.notification.channel_id`, so background SOS pushes use the General channel (no SOS sound) | FCM_BACKEND_CONTRACT §2.1 |
+| Backend FCM sends no `android.notification.channel_id`, so background SOS pushes use the General channel (no SOS sound). Update 2026-12-26: the backend code now sets the channel. Whether pushes reach phones still depends on the FCM fix (`ROADMAP.md` §1) | FCM_BACKEND_CONTRACT §2.1 |
+| The server never deletes SOS positions (`sos_locations`), and a forgotten SOS never expires (2026-12-26) | backend code, `ROADMAP.md` §6 |
 | Notification preferences are not enforced server-side (`notify()` ignores them) | FCM_BACKEND_CONTRACT §4 |
 | Inconsistent field names: `enabled` (API 19) vs `join_code_enabled` (API 3). `owner_id` and `members_count` are strings while `id` is an int | FAMILY_API_STATUS.md |
 | OTP doc "Full URL" examples contain a `eyye24.com.com` typo | app_config.dart comment |

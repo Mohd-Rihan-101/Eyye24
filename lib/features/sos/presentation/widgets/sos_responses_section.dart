@@ -38,7 +38,7 @@ String sosResponderName(
 ///  * the last reload failed → "Could not check responses" + Retry (no
 ///    list: it may be out of date);
 ///  * no acknowledgement data from the server → "Responses are not
-///    available yet" (today's backend);
+///    available yet" (an older backend);
 ///  * an empty list from the server → "Nobody has acknowledged yet";
 ///  * otherwise the summary and one row per member.
 class SosResponsesSection extends ConsumerWidget {

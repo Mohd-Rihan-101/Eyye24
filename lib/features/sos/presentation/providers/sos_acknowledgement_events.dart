@@ -13,8 +13,8 @@ typedef SosAcknowledgementEvent = ({
 });
 
 /// Signals that the backend reported an acknowledgement of an SOS, from a
-/// `sos_acknowledged` push or inbox record (EXPECTED type, requested from
-/// the backend; not sent today).
+/// `sos_acknowledged` push or inbox record (`SosNotifier`), which names the
+/// alert but not the member who acknowledged.
 ///
 /// A signal is only a reason to ask the server again: the open SOS alert
 /// screen and the sender's own-SOS check reload SOS Details. Nothing from

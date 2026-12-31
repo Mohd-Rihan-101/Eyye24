@@ -13,9 +13,9 @@ import '../providers/sos_acknowledgement_events.dart';
 /// Mounted on Home, which stays in the tree for the whole signed-in
 /// session (the shell keeps its tabs alive).
 ///
-/// Also passes inbox records of type `sos_acknowledged` (expected from the
-/// backend) to [sosAcknowledgementEventsProvider], so the banner and an
-/// open alert reload who has acknowledged. The inbox itself is unchanged.
+/// Also passes inbox records of type `sos_acknowledged` to
+/// [sosAcknowledgementEventsProvider], so the banner and an open alert
+/// reload who has acknowledged. The inbox itself is unchanged.
 class OwnSosResumeChecker extends ConsumerStatefulWidget {
   const OwnSosResumeChecker({super.key, required this.child});
 

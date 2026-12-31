@@ -514,9 +514,7 @@ class PushNotificationController extends Notifier<PushNotificationState> {
           .read(localNotificationPresenterProvider)
           .show(
             id: (messageId ?? payload.encode()).hashCode & 0x7fffffff,
-            channel: payload.type == NotificationType.sosAlert
-                ? AppNotificationChannel.sosAlerts
-                : AppNotificationChannel.general,
+            channel: payload.channel,
             title: message.title,
             body: message.body,
             payload: payload.encode(),

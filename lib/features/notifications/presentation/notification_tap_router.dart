@@ -8,6 +8,7 @@ import '../../auth/presentation/providers/auth_session_controller.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../auth/presentation/providers/auth_session_state.dart';
 import '../../sos/presentation/providers/sos_api_providers.dart';
+import '../../sos/presentation/providers/sos_live_controllers.dart';
 import '../domain/notification_payload.dart';
 import 'providers/notification_center_controller.dart';
 
@@ -21,6 +22,10 @@ String resolveNotificationRoute(NotificationPayload payload) {
   return switch (payload.type) {
     NotificationType.familyInvitation => RoutePaths.safeCircle,
     NotificationType.sosAlert => RoutePaths.home,
+    NotificationType.safetyReminderDue => RoutePaths.home,
+    NotificationType.safetyCheckInRing => RoutePaths.home,
+    NotificationType.safetyCheckMissed => RoutePaths.safeCircle,
+    NotificationType.sosResolved => RoutePaths.home,
     NotificationType.sosAcknowledged => RoutePaths.home,
     NotificationType.unknown => RoutePaths.home,
   };
@@ -35,9 +40,17 @@ typedef NotificationDestination = ({String route, String? pushed});
 ///    highlighting `data.invitation_id` when it is a valid id. The screen
 ///    loads the invitations with the user's token; the id only picks which
 ///    one to emphasise, and a missing or malformed id opens the list alone;
-///  * with the SOS API on ([sosApiEnabled]), an SOS push opens Home with
-///    that alert's detail screen on top. A `sos_acknowledged` message
-///    (sent to the member who raised it) opens the same alert.
+///  * with the SOS API on ([sosApiEnabled]), an SOS push — and an SOS update
+///    (`sos_resolved`, `sos_acknowledged`) — opens Home with that alert's
+///    detail screen on top;
+///  * `safety_reminder_due` and `safety_checkin_ring` open Home with the Safety Reminder screen on
+///    top (it loads the reminder with the user's token);
+///  * `safety_check_missed` opens Safe Circle with that circle
+///    (`data.family_id`) on top, pointing out the member who missed the
+///    check-in (`data.subject_user_id`). The dashboard loads the circle and
+///    its members with the user's token; a missing or malformed family id
+///    opens Safe Circle alone, and a malformed subject id only drops the
+///    pointer. The payload's coordinates are never used.
 ///
 /// For SOS, the ids are the backend's own `data.family_id` and `data.sos_id`
 /// (`SosController` -> `NotificationService::notify`, sent as strings). They
@@ -63,10 +76,36 @@ NotificationDestination resolveNotificationDestination(
       pushed: RoutePaths.familyInvitationsFor(invitationId),
     );
   }
-  final isSos =
-      payload.type == NotificationType.sosAlert ||
-      payload.type == NotificationType.sosAcknowledged;
-  if (!isSos || !sosApiEnabled) {
+  if (payload.type == NotificationType.safetyReminderDue ||
+      payload.type == NotificationType.safetyCheckInRing) {
+    return (route: route, pushed: RoutePaths.safetyReminder);
+  }
+  if (payload.type == NotificationType.safetyCheckMissed) {
+    final familyId = notificationPayloadId(payload.data['family_id']);
+    if (familyId == null) {
+      AppLogger.warning(
+        'Missed check-in notification without a valid family_id; opening '
+        'Safe Circle.',
+      );
+      return (route: route, pushed: null);
+    }
+    return (
+      route: route,
+      pushed: RoutePaths.familyDashboardFor(
+        familyId,
+        missedCheckInUserId: notificationPayloadId(
+          payload.data['subject_user_id'],
+        ),
+      ),
+    );
+  }
+  final opensSosAlert = switch (payload.type) {
+    NotificationType.sosAlert ||
+    NotificationType.sosResolved ||
+    NotificationType.sosAcknowledged => true,
+    _ => false,
+  };
+  if (!opensSosAlert || !sosApiEnabled) {
     return (route: route, pushed: null);
   }
   final familyId = notificationPayloadId(payload.data['family_id']);
@@ -166,9 +205,25 @@ class NotificationTapRouter {
       pending,
       sosApiEnabled: _ref.read(sosApiEnabledProvider),
     );
-    router.go(destination.route);
     final pushed = destination.pushed;
+    if (pushed != null) _refreshUpdatedSos(pending);
+    router.go(destination.route);
     if (pushed != null) router.push(pushed);
+  }
+
+  /// An SOS update means the alert changed. If its screen is already open,
+  /// the pushed one would reuse what that screen loaded earlier (e.g. still
+  /// "active" after `sos_resolved`), so the alert is loaded again. Does
+  /// nothing when no screen has it loaded.
+  void _refreshUpdatedSos(NotificationPayload payload) {
+    if (payload.type != NotificationType.sosResolved &&
+        payload.type != NotificationType.sosAcknowledged) {
+      return;
+    }
+    final familyId = notificationPayloadId(payload.data['family_id']);
+    final sosId = notificationPayloadId(payload.data['sos_id']);
+    if (familyId == null || sosId == null) return;
+    _ref.invalidate(sosAlertProvider((familyId: familyId, sosId: sosId)));
   }
 
   /// `data.notification_id` is the backend's inbox record id (sent with SOS

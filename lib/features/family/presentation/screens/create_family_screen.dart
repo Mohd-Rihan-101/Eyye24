@@ -12,6 +12,7 @@ import '../../../../core/widgets/app_selectable_chip.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../domain/family_group.dart';
 import '../providers/family_controller.dart';
+import '../widgets/one_circle_limit.dart';
 
 /// Create Family Group screen (docs/UI_UX_PLAN.md, Flow 4).
 ///
@@ -94,73 +95,81 @@ class _CreateFamilyScreenState extends ConsumerState<CreateFamilyScreen> {
 
     return AppScaffold(
       title: 'Create Family Group',
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppConstants.spacingLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Name your Safe Circle and choose its type. You can invite '
-              'your family once it is created.',
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: AppConstants.spacingLg),
-
-            AppTextField(
-              controller: _nameController,
-              label: 'Family/Group name',
-              hintText: 'e.g. My Family',
-              errorText: nameError,
-              enabled: !isCreating,
-              onChanged: (_) {
-                controller.clearCreateErrors();
-                setState(() => _touched = true);
-              },
-            ),
-            const SizedBox(height: AppConstants.spacingLg),
-
-            Text('Group type', style: AppTextStyles.titleLarge),
-            const SizedBox(height: AppConstants.spacingSm),
-            Wrap(
-              spacing: AppConstants.spacingSm,
-              runSpacing: AppConstants.spacingSm,
-              children: GroupType.values.map((type) {
-                return AppSelectableChip(
-                  label: type.label,
-                  selected: _selectedType == type,
-                  onTap: () {
-                    if (isCreating) return;
-                    controller.clearCreateErrors();
-                    setState(() => _selectedType = type);
-                  },
-                );
-              }).toList(),
-            ),
-            if (typeError != null) ...[
-              const SizedBox(height: AppConstants.spacingSm),
+      // One Safe Circle per user: the form only once it is known that the
+      // user does not own one (also guards a deep link to this route).
+      body: OneCircleCreateGate(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppConstants.spacingLg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                typeError,
-                style: AppTextStyles.bodySmall.copyWith(color: AppColors.error),
+                'Name your Safe Circle and choose its type. You can invite '
+                'your family once it is created.',
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
-            ],
-
-            if (state.createGroupError != null) ...[
               const SizedBox(height: AppConstants.spacingLg),
-              Text(
-                state.createGroupError!,
-                style: AppTextStyles.bodySmall.copyWith(color: AppColors.error),
+
+              AppTextField(
+                controller: _nameController,
+                label: 'Family/Group name',
+                hintText: 'e.g. My Family',
+                errorText: nameError,
+                enabled: !isCreating,
+                onChanged: (_) {
+                  controller.clearCreateErrors();
+                  setState(() => _touched = true);
+                },
+              ),
+              const SizedBox(height: AppConstants.spacingLg),
+
+              Text('Group type', style: AppTextStyles.titleLarge),
+              const SizedBox(height: AppConstants.spacingSm),
+              Wrap(
+                spacing: AppConstants.spacingSm,
+                runSpacing: AppConstants.spacingSm,
+                children: GroupType.values.map((type) {
+                  return AppSelectableChip(
+                    label: type.label,
+                    selected: _selectedType == type,
+                    onTap: () {
+                      if (isCreating) return;
+                      controller.clearCreateErrors();
+                      setState(() => _selectedType = type);
+                    },
+                  );
+                }).toList(),
+              ),
+              if (typeError != null) ...[
+                const SizedBox(height: AppConstants.spacingSm),
+                Text(
+                  typeError,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.error,
+                  ),
+                ),
+              ],
+
+              if (state.createGroupError != null) ...[
+                const SizedBox(height: AppConstants.spacingLg),
+                Text(
+                  state.createGroupError!,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.error,
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: AppConstants.spacingXl),
+              AppButton(
+                label: 'Create Group',
+                isLoading: isCreating,
+                onPressed: isCreating ? null : _handleCreate,
               ),
             ],
-
-            const SizedBox(height: AppConstants.spacingXl),
-            AppButton(
-              label: 'Create Group',
-              isLoading: isCreating,
-              onPressed: isCreating ? null : _handleCreate,
-            ),
-          ],
+          ),
         ),
       ),
     );

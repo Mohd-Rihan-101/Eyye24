@@ -108,8 +108,26 @@ abstract final class ApiEndpoints {
   static String familySafetyCheck(String familyId) =>
       '$families/${Uri.encodeComponent(familyId)}/safety-check';
 
+  // Safety Reminder (eyye24-Backend Api Docs/SAFETY-REMINDER-APIs.txt).
+  // The reminder belongs to the token's user; no id in the path.
+
+  /// `GET`: the signed-in user's reminder. `PUT` JSON
+  /// `{enabled, interval_hours}`: save it.
+  static const String safetyReminder = '/safety-reminder';
+
+  /// `POST` JSON `{check_in_uuid}`: "I'm safe". Idempotent per uuid.
+  static const String safetyReminderCheckIn = '$safetyReminder/check-in';
+
+  /// `GET` / `PATCH` JSON `{settings: {key: bool}}`: the signed-in user's
+  /// loud safety alert switches. Separate from [notificationPreferences].
+  static const String safetyAlertSettings = '$safetyReminder/alert-settings';
+
   // SOS (FCM-apis.txt APIs 10, 14-16; PROPOSED contract, behind
   // `EYYE24_SOS_API`).
+
+  /// `GET`: the active SOS alerts of every Safe Circle the user is an active
+  /// member of (newest first, at most 50).
+  static const String activeSos = '/sos/active';
 
   /// `POST` JSON `{message?, latitude?, longitude?}`: raise an SOS alert.
   static String familySos(String familyId) =>
@@ -126,6 +144,18 @@ abstract final class ApiEndpoints {
   /// `POST` JSON `{resolution_note?}`: resolve an SOS alert.
   static String familySosResolve(String familyId, String sosId) =>
       '${familySosAlert(familyId, sosId)}/resolve';
+
+  /// `GET` `?page=`: the positions the sender's phone sent for an SOS alert,
+  /// oldest first, 100 per page. `POST` JSON `{device_id, event_uuid,
+  /// latitude, longitude, accuracy, recorded_at}`: one of those positions,
+  /// sent by the member who raised it.
+  static String familySosLocations(String familyId, String sosId) =>
+      '${familySosAlert(familyId, sosId)}/locations';
+
+  /// `GET`: when the last position of an SOS alert was recorded, and whether
+  /// the alert is still active.
+  static String familySosTrackingStatus(String familyId, String sosId) =>
+      '${familySosAlert(familyId, sosId)}/tracking-status';
 
   // Push devices (FCM-apis.txt, "already working"). Only the paths are
   // documented — the request/response bodies are not, see

@@ -151,7 +151,14 @@ void main() {
     tester,
   ) async {
     final remote = FakeFamilyRemoteDataSource(const [
-      FamilyGroup(id: '12', name: 'The Smiths', typeValue: 'home'),
+      // CHANGED 2026-12-20 (one circle per user): Create is offered only
+      // when `is_owner` says the user owns none.
+      FamilyGroup(
+        id: '12',
+        name: 'The Smiths',
+        typeValue: 'home',
+        isOwner: false,
+      ),
     ]);
     await tester.pumpWidget(_app(remote));
     await tester.pumpAndSettle();

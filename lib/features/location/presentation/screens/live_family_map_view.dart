@@ -21,6 +21,8 @@ import '../../../family/domain/family_group.dart';
 import '../../../family/domain/family_member.dart';
 import '../../../family/presentation/providers/family_controller.dart';
 import '../../../family/presentation/providers/family_providers.dart';
+import '../../../lost_phone/presentation/providers/member_track_controller.dart'
+    show isLocationNotShared;
 import '../../domain/location_access.dart';
 import '../../domain/member_location.dart';
 import '../providers/location_providers.dart';
@@ -29,6 +31,7 @@ import '../providers/location_tracking_controller.dart';
 import '../utils/location_freshness.dart';
 import '../utils/location_time.dart';
 import '../utils/map_camera_planner.dart';
+import '../widgets/directions_action.dart';
 import '../widgets/map_status_panel.dart';
 import '../widgets/member_marker.dart';
 import '../widgets/tracking_status_card.dart';
@@ -68,6 +71,9 @@ class _MapEntry {
   bool get dimmed =>
       freshness == LocationFreshness.outdated ||
       freshness == LocationFreshness.unavailable;
+
+  /// Directions are only for another, identified member.
+  bool get canHaveDirections => !isYou && userId != null;
 }
 
 /// Map tab, live: the selected Safe Circle on Google Maps.
@@ -348,6 +354,9 @@ class _LiveFamilyMapViewState extends ConsumerState<LiveFamilyMapView> {
       }
       return const [SizedBox(height: 96, child: AppLoader())];
     }
+    // A failed refresh keeps the last positions on screen; once the circle
+    // refuses access they are no longer somewhere to send the user.
+    final accessLost = isLocationNotShared(locations.error);
     return [
       if (locations.hasError) ...[
         AppNotice(
@@ -364,6 +373,7 @@ class _LiveFamilyMapViewState extends ConsumerState<LiveFamilyMapView> {
         _SelectedPanel(
           entry: selected,
           memberKey: _selectedMemberKey,
+          accessLost: accessLost,
           onClose: () => setState(() => _selectedKey = null),
         ),
         const SizedBox(height: 14),
@@ -383,6 +393,11 @@ class _LiveFamilyMapViewState extends ConsumerState<LiveFamilyMapView> {
             entry: entry,
             now: now,
             selected: entry.key == _selectedKey,
+            // The selected member's are in the panel above.
+            showDirections:
+                entry.canHaveDirections &&
+                entry.key != _selectedKey &&
+                !accessLost,
             onTap: () => _select(entry),
           ),
         ),
@@ -959,19 +974,22 @@ class _MemberCard extends StatelessWidget {
     required this.entry,
     required this.now,
     required this.selected,
+    required this.showDirections,
     required this.onTap,
   });
 
   final _MapEntry entry;
   final DateTime now;
   final bool selected;
+  final bool showDirections;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final location = entry.location;
     final details = [
-      if (entry.freshness == LocationFreshness.outdated)
+      // Directions say it themselves.
+      if (entry.freshness == LocationFreshness.outdated && !showDirections)
         ?lastSeenLabel(location, now),
       if (location.accuracy case final accuracy?) formatAccuracy(accuracy),
       if (location.batteryLevel case final battery?) 'Battery $battery%',
@@ -984,54 +1002,72 @@ class _MemberCard extends StatelessWidget {
         tone: selected ? AppCardTone.blush : AppCardTone.surface,
         padding: const EdgeInsets.all(12),
         onTap: onTap,
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected ? AppColors.accentYellow : Colors.transparent,
-                  width: 2.5,
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected
+                          ? AppColors.accentYellow
+                          : Colors.transparent,
+                      width: 2.5,
+                    ),
+                  ),
+                  child: MemberAvatar(
+                    label: entry.initials,
+                    color: entry.color,
+                    photoUrl: entry.photoUrl,
+                    dimmed: entry.dimmed,
+                  ),
                 ),
-              ),
-              child: MemberAvatar(
-                label: entry.initials,
-                color: entry.color,
-                photoUrl: entry.photoUrl,
-                dimmed: entry.dimmed,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    entry.relationship == null
-                        ? entry.name
-                        : '${entry.name} · ${entry.relationship}',
-                    style: AppTextStyles.titleMedium.copyWith(fontSize: 15),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.relationship == null
+                            ? entry.name
+                            : '${entry.name} · ${entry.relationship}',
+                        style: AppTextStyles.titleMedium.copyWith(fontSize: 15),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      _FreshnessPill(
+                        freshness: entry.freshness,
+                        location: location,
+                        now: now,
+                      ),
+                      if (details.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          details.join(' · '),
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  _FreshnessPill(
-                    freshness: entry.freshness,
-                    location: location,
-                    now: now,
-                  ),
-                  if (details.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(details.join(' · '), style: AppTextStyles.bodySmall),
-                  ],
-                ],
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ),
+            if (showDirections) ...[
+              const SizedBox(height: 10),
+              DirectionsAction.toMember(
+                location: location,
+                freshness: entry.freshness,
+                now: now,
               ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: AppColors.textSecondary,
-            ),
+            ],
           ],
         ),
       ),
@@ -1095,11 +1131,15 @@ class _SelectedPanel extends ConsumerWidget {
   const _SelectedPanel({
     required this.entry,
     required this.memberKey,
+    required this.accessLost,
     required this.onClose,
   });
 
   final _MapEntry entry;
   final FamilyMemberKey? memberKey;
+
+  /// The backend no longer lets the user see this circle's locations.
+  final bool accessLost;
   final VoidCallback onClose;
 
   @override
@@ -1114,6 +1154,14 @@ class _SelectedPanel extends ConsumerWidget {
     final freshness = freshnessOf(location, now);
     final tracking = status?.value;
     final error = detail?.error ?? status?.error;
+    // A refusal (sharing turned off) keeps the last position on screen until
+    // the list refreshes, but never offers directions to it.
+    final showDirections =
+        entry.canHaveDirections &&
+        location.hasCoordinates &&
+        !accessLost &&
+        !isLocationNotShared(detail?.error) &&
+        !isLocationNotShared(status?.error);
 
     final rows = <(IconData, String)>[
       if (location.recordedAt case final at?)
@@ -1184,6 +1232,15 @@ class _SelectedPanel extends ConsumerWidget {
                   const SizedBox(width: 8),
                   Expanded(child: Text(text, style: AppTextStyles.bodyMedium)),
                 ],
+              ),
+            ),
+          if (showDirections)
+            Padding(
+              padding: const EdgeInsets.only(top: 10, right: 10),
+              child: DirectionsAction.toMember(
+                location: location,
+                freshness: freshness,
+                now: now,
               ),
             ),
           if (error != null)

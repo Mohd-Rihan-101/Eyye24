@@ -35,7 +35,10 @@ import '../../features/location/presentation/screens/location_permission_screen.
 import '../../features/location/presentation/screens/family_map_screen.dart';
 import '../../features/location/presentation/screens/tracking_mode_screen.dart';
 import '../../features/lost_phone/presentation/screens/lost_phone_screen.dart';
+import '../../features/lost_phone/presentation/screens/member_track_screen.dart';
 import '../../features/notifications/presentation/screens/notification_center_screen.dart';
+import '../../features/notifications/presentation/notification_tap_router.dart'
+    show notificationPayloadId;
 import '../../features/profile/presentation/screens/delete_account_otp_screen.dart';
 import '../../features/profile/presentation/screens/delete_account_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
@@ -51,6 +54,7 @@ import '../../features/settings/presentation/screens/notification_settings_scree
 import '../../features/settings/presentation/screens/permissions_screen.dart';
 import '../../features/settings/presentation/screens/privacy_security_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/sos/presentation/screens/active_sos_screen.dart';
 import '../../features/sos/presentation/screens/sos_alert_screen.dart';
 import '../../features/sos/presentation/screens/sos_live_screen.dart';
 import '../../features/special_ring/presentation/screens/special_ring_screen.dart';
@@ -187,7 +191,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.familyDashboard,
         builder: (context, state) => FamilyDashboardScreen(
-          familyId: state.extra is String ? state.extra as String : null,
+          familyId: state.extra is String
+              ? state.extra as String
+              : notificationPayloadId(state.uri.queryParameters['family_id']),
+          missedCheckInUserId: notificationPayloadId(
+            state.uri.queryParameters['missed_user_id'],
+          ),
         ),
       ),
       GoRoute(
@@ -281,6 +290,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.lostPhone,
         builder: (context, state) => const LostPhoneScreen(),
+        routes: [
+          GoRoute(
+            // RoutePaths.lostPhoneTrack.
+            path: 'track',
+            builder: (context, state) => MemberTrackScreen(
+              contact: state.extra is FamilyContact
+                  ? state.extra! as FamilyContact
+                  : null,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: RoutePaths.contactCall,
@@ -307,6 +327,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.sos,
         builder: (context, state) => const SosRouteScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.sosActive,
+        builder: (context, state) => const ActiveSosScreen(),
       ),
       GoRoute(
         path: RoutePaths.sosAlert,

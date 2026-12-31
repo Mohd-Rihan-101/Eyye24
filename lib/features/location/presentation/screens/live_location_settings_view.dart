@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_scaffold.dart';
 import '../../../../core/widgets/settings_tile.dart';
 import '../../../family/presentation/providers/family_controller.dart';
+import '../../../sos/presentation/providers/sos_location_upload_controller.dart';
 import '../../domain/location_access.dart';
 import '../providers/location_sharing_controller.dart';
 import '../providers/location_tracking_controller.dart';
@@ -49,6 +50,14 @@ class _LiveLocationSettingsViewState
       locationTrackingControllerProvider.select((s) => s.access),
     );
     final families = ref.watch(familyProvider).groups;
+    final sharingSos = ref.watch(
+      sosLocationUploadProvider.select(
+        (s) => s.alerts.entries
+            .where((alert) => alert.value.isRunning)
+            .firstOrNull
+            ?.key,
+      ),
+    );
     final settings = sharing.settings;
     final globalOn = settings?.sharingEnabled == true;
 
@@ -67,6 +76,30 @@ class _LiveLocationSettingsViewState
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             const TrackingStatusCard(),
+            if (sharingSos != null) ...[
+              const SizedBox(height: 10),
+              const AppNotice(
+                key: ValueKey('sos-sharing-settings-notice'),
+                tone: AppCardTone.warning,
+                icon: Icons.sos_rounded,
+                message:
+                    'Your active SOS is also sharing your live location with '
+                    'the Safe Circle you alerted. It is separate: turning '
+                    'sharing off on this page does not stop it.',
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => context.push(
+                    RoutePaths.sosAlertFor(
+                      sharingSos.familyId,
+                      sharingSos.sosId,
+                    ),
+                  ),
+                  child: const Text('Open your SOS'),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Text('Who can see my location', style: AppTextStyles.titleMedium),
             const SizedBox(height: 4),

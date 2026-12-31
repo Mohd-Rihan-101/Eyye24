@@ -15,11 +15,15 @@ class SosResponder {
 /// Who has acknowledged an SOS, from SOS Details
 /// (`GET /families/{f}/sos/{s}`).
 ///
-/// EXPECTED fields, requested from the backend and not yet returned by it
-/// (docs/SOS_ACKNOWLEDGEMENT_VISIBILITY.md):
-///  * `acknowledgements`: `[{user_id, name?, acknowledged_at?}]`, an empty
-///    array when nobody has;
-///  * `recipient_count`: how many members were alerted (optional).
+/// Backend fields (`SosController::show`, FCM-apis.txt API 14;
+/// docs/SOS_ACKNOWLEDGEMENT_VISIBILITY.md):
+///  * `acknowledgements`: `[{user_id, name, acknowledged_at}]`, newest
+///    first, an empty array when nobody has; `name` may be null;
+///  * `recipient_count`: how many members the SOS is for.
+///
+/// Both count only current members, so either can be lower than before when
+/// someone leaves the circle: each answer replaces the previous one. An
+/// older backend sends neither field.
 ///
 /// A [SosAlert] without a readable `acknowledgements` array has null
 /// responses, meaning "not available": the app then never claims that

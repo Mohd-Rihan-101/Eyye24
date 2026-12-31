@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/route_paths.dart';
 import '../../../auth/presentation/widgets/auth_layout.dart';
+import '../providers/family_controller.dart';
+import '../widgets/one_circle_limit.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Onboarding step after Profile: choose to create or join a family group.
-class FamilySetupScreen extends StatelessWidget {
+class FamilySetupScreen extends ConsumerWidget {
   const FamilySetupScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // One Safe Circle per user: Create only when the user is known not to
+    // own one. Joining is never limited.
+    final canCreate = ref.watch(familyProvider).ownsCircle == false;
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     return AuthLayout(
       compact: true,
@@ -55,10 +61,13 @@ class FamilySetupScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 32),
-        AuthButton(
-          label: 'Create Family',
-          onPressed: () => context.push(RoutePaths.familySetupCreate),
-        ),
+        if (canCreate)
+          AuthButton(
+            label: 'Create Family',
+            onPressed: () => context.push(RoutePaths.familySetupCreate),
+          )
+        else
+          const OneCircleLimitNotice(),
         const SizedBox(height: 14),
         AuthOutlinedButton(
           label: 'Join Family',

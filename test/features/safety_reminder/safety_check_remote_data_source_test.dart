@@ -10,6 +10,7 @@ import 'package:eyye24_app/core/config/app_config.dart';
 import 'package:eyye24_app/core/error/exceptions.dart';
 import 'package:eyye24_app/core/network/api_client.dart';
 import 'package:eyye24_app/core/network/interceptors/auth_interceptor.dart';
+import 'package:eyye24_app/core/storage/local_store.dart';
 import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/safety_reminder/data/safety_check_remote_data_source.dart';
 import 'package:eyye24_app/features/safety_reminder/domain/safety_check.dart';
@@ -20,6 +21,8 @@ import 'package:eyye24_app/features/safety_reminder/presentation/screens/safety_
 
 import '../../support/demo_test_doubles.dart';
 import '../auth/test_doubles.dart';
+import '../family/family_test_doubles.dart';
+import 'safety_reminder_test_doubles.dart';
 
 /// Records every outgoing request (and its body) and answers with [respond].
 class _RecordingAdapter implements HttpClientAdapter {
@@ -307,23 +310,29 @@ void main() {
     });
   });
 
-  // The Safety Reminder UI is deliberately NOT wired to the API in this
-  // batch. This proves it for the one existing check-in action, with the
-  // flag off and on.
+  // The Safety Reminder screen uses its own endpoints
+  // (`/safety-reminder/check-in`), never this per-circle client. This
+  // proves it for the check-in action, with the flag off and on: the
+  // reminder calls go to the reminder data source and nothing else touches
+  // the shared client.
   for (final flagOn in [false, true]) {
-    testWidgets('UI: "I\'m Safe — Check In" stays local and sends no HTTP '
-        'request (flag ${flagOn ? 'on' : 'off'})', (tester) async {
+    testWidgets('UI: "I\'m Safe — Check In" uses the Safety Reminder API, '
+        'never POST /families/{id}/safety-check (flag '
+        '${flagOn ? 'on' : 'off'})', (tester) async {
       final recorder = RecordingInterceptor();
+      final reminderRemote = FakeSafetyReminderRemote(
+        reminder: serverReminder(interval: ReminderInterval.twelveHours),
+      );
       final container = ProviderContainer(
         overrides: [
+          ...familyTestOverrides(FakeFamilyRemoteDataSource()),
+          localStoreProvider.overrideWithValue(FakeLocalStore()),
+          ...safetyReminderOverrides(reminderRemote),
           recordApiCalls(recorder),
           safetyCheckApiEnabledProvider.overrideWithValue(flagOn),
         ],
       );
       addTearDown(container.dispose);
-      container
-          .read(safetyReminderProvider.notifier)
-          .save(enabled: true, interval: ReminderInterval.twelveHours);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -340,7 +349,12 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
 
-      expect(container.read(safetyReminderProvider).lastCheckInAt, isNotNull);
+      expect(reminderRemote.checkInUuids, hasLength(1));
+      expect(
+        container.read(safetyReminderProvider).requireValue.reminder!
+            .lastCheckInAt,
+        isNotNull,
+      );
       expect(recorder.requests, isEmpty);
     });
   }

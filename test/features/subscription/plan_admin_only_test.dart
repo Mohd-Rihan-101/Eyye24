@@ -688,21 +688,14 @@ void main() {
       expect(c.read(planPurchaseProvider).isPending, isTrue);
     });
 
-    testWidgets('Home card: admins only', (tester) async {
-      await _openApp(
-        tester,
-        FakeFamilyRemoteDataSource([_owned]),
-        RoutePaths.home,
-      );
-      await tester.scrollUntilVisible(
-        find.text('Security & Subscription'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Security & Subscription'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-
+    // CHANGED 2026-12-20 (Home UI cleanup): the Security & Subscription
+    // card was removed from Home, for admins too. Admins still reach the
+    // plans from Profile > Subscription (next test).
+    testWidgets('Home has no Security & Subscription card, for anyone', (
+      tester,
+    ) async {
       for (final circles in [
+        [_owned],
         [_viewer],
         <FamilyGroup>[],
       ]) {

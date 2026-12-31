@@ -55,6 +55,25 @@ class FamilyState {
 
   bool get hasGroup => groups.isNotEmpty;
 
+  /// Whether the user already OWNS a Safe Circle — the one-circle rule
+  /// (docs/ONE_TAP_SOS_AND_SINGLE_CIRCLE.md). From the backend's
+  /// `is_owner` only. Null while it is unknown: the list is not loaded yet
+  /// (or failed), or a circle came without `is_owner`. Never guessed.
+  bool? get ownsCircle {
+    if (groups.any((group) => group.isOwner == true)) return true;
+    if (listStatus != FamilyListStatus.loaded) return null;
+    if (groups.any((group) => group.isOwner == null)) return null;
+    return false;
+  }
+
+  /// The first circle the user owns, if any.
+  FamilyGroup? get ownedGroup {
+    for (final group in groups) {
+      if (group.isOwner == true) return group;
+    }
+    return null;
+  }
+
   /// The first family the backend returned. Screens that show a single
   /// Safe Circle (Home's summary) use this.
   FamilyGroup? get primaryGroup => groups.isEmpty ? null : groups.first;

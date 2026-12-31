@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -12,6 +14,7 @@ import 'package:eyye24_app/features/auth/presentation/providers/auth_providers.d
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/family/domain/family_group.dart';
 import 'package:eyye24_app/features/family/domain/family_member.dart';
+import 'package:eyye24_app/features/location/presentation/providers/location_providers.dart';
 import 'package:eyye24_app/features/notifications/data/notification_history_remote_data_source.dart';
 import 'package:eyye24_app/features/notifications/data/sos_push_fallback.dart';
 import 'package:eyye24_app/features/notifications/domain/app_notification.dart';
@@ -25,22 +28,26 @@ import 'package:eyye24_app/features/notifications/presentation/screens/notificat
 import 'package:eyye24_app/features/notifications/presentation/widgets/home_alert_banners.dart';
 import 'package:eyye24_app/features/sos/domain/own_active_sos.dart';
 import 'package:eyye24_app/features/sos/domain/sos_alert.dart';
+import 'package:eyye24_app/features/sos/domain/sos_live_location.dart';
 import 'package:eyye24_app/features/sos/domain/sos_responses.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/own_active_sos_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_acknowledgement_events.dart';
 import 'package:eyye24_app/features/sos/presentation/providers/sos_api_providers.dart';
+import 'package:eyye24_app/features/sos/presentation/providers/sos_live_controllers.dart';
+import 'package:eyye24_app/features/sos/presentation/providers/sos_live_location_controller.dart';
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/widgets/sos_responses_section.dart';
 
 import '../../support/demo_test_doubles.dart';
 import '../auth/test_doubles.dart';
 import '../family/family_test_doubles.dart';
+import '../location/location_test_doubles.dart';
 import '../notifications/notification_test_doubles.dart';
 import 'sos_test_doubles.dart';
 
 // Who acknowledged the sender's SOS (docs/SOS_ACKNOWLEDGEMENT_VISIBILITY.md).
-// The `acknowledgements` / `recipient_count` fields and the
-// `sos_acknowledged` type are EXPECTED from the backend, not sent today.
+// `acknowledgements` / `recipient_count` are as in FCM-apis.txt API 14; an
+// older backend sends neither.
 // Fakes only: every test asserts the shared API client saw no request.
 
 final _now = DateTime.utc(2026, 12, 19, 10);
@@ -75,11 +82,28 @@ const _ackPayload = {
   'type': 'sos_acknowledged',
   'sos_id': '501',
   'family_id': '10',
-  'acknowledged_by': '7',
+  'notification_id': '9002',
+};
+
+/// The new fields exactly as `SosController::show` sends them.
+Map<String, dynamic> _acks(
+  List<(int, String?)> members, {
+  required int recipients,
+}) => {
+  'acknowledgements': [
+    for (final (id, name) in members)
+      {
+        'user_id': id,
+        'name': name,
+        'acknowledged_at': '2026-12-19T09:58:00.000000Z',
+      },
+  ],
+  'recipient_count': recipients,
 };
 
 late FakeFamilyRemoteDataSource families;
 late FakeSosRemoteDataSource sos;
+late FakeSosLocationRemoteDataSource locations;
 late RecordingInterceptor api;
 
 void main() {
@@ -88,11 +112,12 @@ void main() {
       const FamilyGroup(id: '10', name: 'The Smiths', typeValue: 'home'),
     ]);
     sos = FakeSosRemoteDataSource()..details = _alert();
+    locations = FakeSosLocationRemoteDataSource();
     api = RecordingInterceptor();
   });
 
   group('parser', () {
-    test("today's Details body (no acknowledgement fields): the alert "
+    test('an older backend (no acknowledgement fields): the alert '
         'parses, responses are not available', () {
       final alert = _alert();
       expect(alert.responses, isNull);
@@ -101,6 +126,27 @@ void main() {
         sosResponsesSummary(alert.responses),
         'Responses are not available yet',
       );
+    });
+
+    test('the backend body: names, times and recipient_count', () {
+      final responses = _alert(
+        extra: _acks([(7, 'Rihan'), (8, null)], recipients: 3),
+      ).responses!;
+      expect(
+        [for (final r in responses.acknowledgements) r.name],
+        ['Rihan', null],
+      );
+      expect(
+        responses.acknowledgements.first.acknowledgedAt,
+        DateTime.utc(2026, 12, 19, 9, 58),
+      );
+      expect(responses.recipientCount, 3);
+    });
+
+    test('an empty circle: [] and recipient_count 0', () {
+      final responses = _alert(extra: _acks([], recipients: 0)).responses!;
+      expect(responses.recipientCount, 0);
+      expect(sosResponsesSummary(responses), 'Nobody has acknowledged yet');
     });
 
     test('an empty array means the server says nobody has', () {
@@ -254,13 +300,13 @@ void main() {
   });
 
   group('notifications plumbing', () {
-    test('sos_acknowledged: a general (not urgent) inbox entry; a tap opens '
+    test('sos_acknowledged: an SOS update (not urgent); a tap opens '
         'that alert', () {
       final payload = NotificationPayload.fromData(_ackPayload);
       expect(payload.type, NotificationType.sosAcknowledged);
       expect(
         AppNotificationCategory.fromType(payload.type),
-        AppNotificationCategory.general,
+        AppNotificationCategory.sosAcknowledged,
       );
       expect(resolveNotificationDestination(payload, sosApiEnabled: true), (
         route: RoutePaths.home,
@@ -389,18 +435,18 @@ void main() {
       messaging.emitForeground(
         const PushMessage(
           messageId: 'a2',
-          title: 'Rihan acknowledged your SOS',
-          body: 'Help is aware.',
+          title: 'SOS acknowledged',
+          body: 'A Safe Circle member has seen your SOS alert.',
           data: _ackPayload,
         ),
       );
       await pumpEventQueue();
 
-      expect(local.shown.single.title, 'Rihan acknowledged your SOS');
+      expect(local.shown.single.title, 'SOS acknowledged');
       expect(local.shown.single.channel, AppNotificationChannel.general);
       expect(
         container.read(notificationCenterProvider).items.single.title,
-        'Rihan acknowledged your SOS',
+        'SOS acknowledged',
       );
       expect(event(), isNotNull);
     });
@@ -445,6 +491,12 @@ void main() {
         recordApiCalls(api),
         sosApiEnabledProvider.overrideWithValue(true),
         sosRemoteDataSourceProvider.overrideWithValue(sos),
+        sosLocationRemoteDataSourceProvider.overrideWithValue(locations),
+        // No platform location plugin in tests: granted, but no fix.
+        deviceLocationServiceProvider.overrideWithValue(
+          FakeDeviceLocationService(),
+        ),
+        mapsApiKeyConfiguredProvider.overrideWith((ref) async => false),
         notificationClockProvider.overrideWithValue(() => _now),
         ownSosClockProvider.overrideWithValue(() => _now),
         ...extra,
@@ -497,7 +549,7 @@ void main() {
 
     tearDown(() => expect(api.requests, isEmpty));
 
-    testWidgets("today's backend: 'Responses are not available yet' (never "
+    testWidgets("an older backend: 'Responses are not available yet' (never "
         "'nobody has acknowledged')", (tester) async {
       await open(tester);
       expect(
@@ -506,6 +558,175 @@ void main() {
       );
       expect(find.text('Responses are not available yet'), findsOneWidget);
       expect(find.text('Nobody has acknowledged yet'), findsNothing);
+
+      // Still so after a refresh, without an error.
+      await wait(tester, const Duration(seconds: 15));
+      expect(sos.detailCalls, hasLength(2));
+      expect(find.text('Responses are not available yet'), findsOneWidget);
+      expect(find.text('Could not check responses'), findsNothing);
+    });
+
+    testWidgets('one of two members: "1 of 2" and the name the server sent', (
+      tester,
+    ) async {
+      sos.details = _alert(extra: _acks([(7, 'Rihan')], recipients: 2));
+      await open(tester);
+      expect(find.text('1 of 2 members have acknowledged'), findsOneWidget);
+      expect(find.text('Rihan acknowledged · 2 min ago'), findsOneWidget);
+    });
+
+    testWidgets('fewer than before (a member left the circle): the newest '
+        'answer replaces the list and both numbers', (tester) async {
+      sos.details = _alert(
+        extra: _acks([(8, 'Asha'), (7, 'Rihan')], recipients: 3),
+      );
+      await open(tester);
+      final container = containerOf(tester);
+      container
+          .read(ownActiveSosProvider.notifier)
+          .remember(_alert(), userId: 1);
+      expect(find.text('2 of 3 members have acknowledged'), findsOneWidget);
+
+      sos.details = _alert(extra: _acks([(7, 'Rihan')], recipients: 2));
+      await wait(tester, const Duration(seconds: 15));
+      expect(find.text('1 of 2 members have acknowledged'), findsOneWidget);
+      expect(find.textContaining('Rihan acknowledged'), findsOneWidget);
+      expect(find.textContaining('Asha'), findsNothing);
+      expect(
+        container.read(ownActiveSosProvider).single.responseLine,
+        '1 of 2 acknowledged',
+      );
+
+      sos.details = _alert(extra: _acks([], recipients: 1));
+      await wait(tester, const Duration(seconds: 15));
+      expect(find.text('Nobody has acknowledged yet'), findsOneWidget);
+      expect(find.textContaining('Rihan'), findsNothing);
+    });
+
+    testWidgets('responses every 15 s and the live location every 20 s, side '
+        'by side', (tester) async {
+      await open(tester);
+      expect(sos.detailCalls, hasLength(1));
+      expect(locations.statusCalls, 1);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(sos.detailCalls, hasLength(5));
+      expect(locations.statusCalls, 4);
+    });
+
+    for (final (name, error) in <(String, Object)>[
+      ('403', const UnauthorizedException('no', statusCode: 403)),
+      ('404', const ServerException('gone', statusCode: 404)),
+    ]) {
+      testWidgets('access lost, noticed by the 15 s refresh ($name): the '
+          'alert and its location leave the screen, the banner goes, nothing '
+          'is asked again', (tester) async {
+        locations.points = [
+          SosLocationPoint(
+            latitude: 28.5,
+            longitude: 77.2,
+            accuracy: 12,
+            recordedAt: _now,
+          ),
+        ];
+        sos.details = _alert(extra: _acks([(7, 'Rihan')], recipients: 2));
+        await open(tester);
+        final container = containerOf(tester);
+        const key = (familyId: '10', sosId: '501');
+        container
+            .read(ownActiveSosProvider.notifier)
+            .remember(_alert(), userId: 1);
+        expect(container.read(sosLiveLocationProvider(key)).location, isNotNull);
+
+        sos.detailsError = error;
+        await wait(tester, const Duration(seconds: 15));
+
+        expect(find.textContaining('no longer available to you'), findsOneWidget);
+        expect(find.text('This SOS is active.'), findsNothing);
+        expect(find.textContaining('Rihan'), findsNothing);
+        expect(container.read(sosAlertProvider(key)).alert, isNull);
+        expect(container.read(sosLiveLocationProvider(key)).location, isNull);
+        expect(container.read(ownActiveSosProvider), isEmpty);
+
+        final calls = sos.detailCalls.length;
+        final statusCalls = locations.statusCalls;
+        await wait(tester, const Duration(minutes: 2));
+        expect(sos.detailCalls, hasLength(calls));
+        expect(locations.statusCalls, statusCalls);
+      });
+    }
+
+    testWidgets('a refresh that started before Resolve and answers after it is '
+        'discarded: never active again', (tester) async {
+      sos.detailsAfterResolve = _alert(status: 'resolved');
+      await open(tester);
+
+      final gate = sos.detailsGate = Completer<void>();
+      await tester.pump(const Duration(seconds: 15));
+      expect(sos.detailCalls, hasLength(2));
+      sos.detailsGate = null;
+
+      await tester.tap(find.text("I'm Safe — Resolve"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+
+      gate.complete(); // "active", from before the resolve
+      await tester.pumpAndSettle();
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('This SOS is active.'), findsNothing);
+      const key = (familyId: '10', sosId: '501');
+      expect(
+        containerOf(tester).read(sosAlertProvider(key)).isRefreshing,
+        isFalse,
+      );
+
+      final calls = sos.detailCalls.length;
+      await wait(tester, const Duration(minutes: 2));
+      expect(sos.detailCalls, hasLength(calls));
+    });
+
+    testWidgets('a late refresh that fails after Resolve reports no error', (
+      tester,
+    ) async {
+      sos.detailsAfterResolve = _alert(status: 'resolved');
+      await open(tester);
+
+      final gate = sos.detailsGate = Completer<void>();
+      sos.detailsError = const NetworkException('offline');
+      await tester.pump(const Duration(seconds: 15));
+      sos.detailsGate = null;
+      sos.detailsError = null;
+
+      await tester.tap(find.text("I'm Safe — Resolve"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('This SOS has been resolved.'), findsOneWidget);
+      expect(find.text('Could not check responses'), findsNothing);
+    });
+
+    testWidgets('a late refresh never brings back an alert whose access was '
+        'lost meanwhile', (tester) async {
+      await open(tester);
+      const key = (familyId: '10', sosId: '501');
+      final container = containerOf(tester);
+
+      final gate = sos.detailsGate = Completer<void>();
+      await tester.pump(const Duration(seconds: 15));
+      sos.detailsGate = null;
+      sos.detailsError = const UnauthorizedException('no', statusCode: 403);
+      await container.read(sosAlertProvider(key).notifier).load();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(container.read(sosAlertProvider(key)).alert, isNull);
+      expect(find.textContaining('no longer available to you'), findsOneWidget);
     });
 
     testWidgets("the server's empty list: 'Nobody has acknowledged yet'", (
@@ -763,6 +984,17 @@ void main() {
         HomeAlertBanners.ownSosBannerMessage([entry()]),
         'Responses not available yet\n'
         'In The Smiths. Tap to open it and mark yourself safe.',
+      );
+    });
+
+    test('the summary comes first, then the live location notice', () {
+      expect(
+        HomeAlertBanners.ownSosBannerMessage([
+          entry(responses: one),
+        ], sharingLocation: true),
+        '1 of 3 acknowledged\n'
+        'In The Smiths. Your live location is being shared. '
+        'Tap to open it and mark yourself safe.',
       );
     });
 

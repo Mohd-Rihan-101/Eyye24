@@ -10,8 +10,8 @@ import 'package:eyye24_app/core/theme/app_theme.dart';
 import 'package:eyye24_app/features/auth/domain/auth_user.dart';
 import 'package:eyye24_app/features/auth/presentation/providers/auth_session_controller.dart';
 import 'package:eyye24_app/features/lost_phone/presentation/providers/registered_devices_controller.dart';
-import 'package:eyye24_app/features/lost_phone/presentation/screens/lost_phone_screen.dart';
 import 'package:eyye24_app/features/lost_phone/presentation/utils/last_seen_time.dart';
+import 'package:eyye24_app/features/lost_phone/presentation/widgets/registered_devices_view.dart';
 import 'package:eyye24_app/features/notifications/data/device_list_remote_data_source.dart';
 import 'package:eyye24_app/features/notifications/data/device_registration_store.dart';
 import 'package:eyye24_app/features/notifications/data/installation_id_store.dart';
@@ -255,21 +255,12 @@ void main() {
           container: c,
           child: MaterialApp(
             theme: AppTheme.light,
-            home: const LostPhoneScreen(),
+            home: const RegisteredDevicesView(),
           ),
         ),
       );
       return c;
     }
-
-    testWidgets('flag off: the sample preview is unchanged and nothing is '
-        'fetched', (tester) async {
-      await pumpScreen(tester, null);
-      await tester.pump();
-      expect(find.textContaining('Preview with sample devices'), findsOneWidget);
-      expect(find.text('My Phone'), findsOneWidget);
-      expect(find.text('Your devices'), findsNothing);
-    });
 
     testWidgets('shows a loader, then the registered devices', (tester) async {
       final gate = Completer<void>();

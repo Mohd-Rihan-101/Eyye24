@@ -32,6 +32,22 @@ _CategoryStyle _styleFor(AppNotificationCategory category) {
       background: AppColors.warningSoft,
       foreground: AppColors.warning,
     ),
+    AppNotificationCategory.safetyCheckMissed => (
+      icon: Icons.person_search_rounded,
+      background: AppColors.errorSoft,
+      foreground: AppColors.error,
+    ),
+    AppNotificationCategory.sosResolved => (
+      icon: Icons.check_circle_rounded,
+      background: AppColors.successSoft,
+      foreground: AppColors.success,
+    ),
+    // Not green: an acknowledged SOS may still be active.
+    AppNotificationCategory.sosAcknowledged => (
+      icon: Icons.done_all_rounded,
+      background: AppColors.navySoft,
+      foreground: AppColors.navy,
+    ),
     AppNotificationCategory.general => (
       icon: Icons.notifications_rounded,
       background: AppColors.navySoft,

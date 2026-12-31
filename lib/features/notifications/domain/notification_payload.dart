@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'push_message.dart';
+
 /// Event types the backend may put in a push message's `data.type`.
 ///
 /// Add a new value here (and a case in `resolveNotificationRoute`) to
@@ -15,10 +17,31 @@ enum NotificationType {
   /// accepted, as an explicitly listed alias.
   sosAlert('sos', aliases: {'sos_alert'}),
 
-  /// EXPECTED (requested from the backend, not sent today): sent to the
-  /// member who raised an SOS when someone acknowledges it, with
-  /// `sos_id`, `family_id` (and `acknowledged_by`). Only a reason to reload
-  /// that alert; never shown as proof of who acknowledged.
+  /// To the user when their Safety Reminder check-in is due
+  /// (`ProcessSafetyReminders`, SAFETY-REMINDER-APIs.txt). Data:
+  /// `recipient_user_id`, `due_at`.
+  safetyReminderDue('safety_reminder_due'),
+
+  /// Last chance to check in, 10 minutes before the Safe Circle is alerted:
+  /// rings the user's own phones. Data: `recipient_user_id`, `due_at`.
+  safetyCheckInRing('safety_checkin_ring'),
+
+  /// To each Safe Circle member when someone missed a check-in. Data:
+  /// `recipient_user_id`, `family_id`, `subject_user_id`, `due_at`,
+  /// `location_shared`, and `alert_level` = `loud` when the server sent it
+  /// on the loud channel. Older records may also hold coordinates; they are
+  /// never displayed from the payload.
+  safetyCheckMissed('safety_check_missed'),
+
+  /// An SOS in the user's Safe Circle was resolved (`SosNotifier`), to every
+  /// active member except the one who resolved it. Data: `sos_id`,
+  /// `family_id`, `notification_id`. An update, not an emergency: never an
+  /// alias of [sosAlert].
+  sosResolved('sos_resolved'),
+
+  /// To the member who raised an SOS, when another member acknowledged it
+  /// (`SosNotifier`). Same data as [sosResolved]. The SOS may still be
+  /// active.
   sosAcknowledged('sos_acknowledged'),
   unknown('');
 
@@ -65,6 +88,17 @@ class NotificationPayload {
   /// includes `recipient_user_id`. Used to drop a message that reaches a
   /// device after a different account signed in.
   final int? recipientUserId;
+
+  /// The Android channel a push of this kind is shown on. Must agree with
+  /// the channel the backend picks (`FcmService`), which Android uses while
+  /// the app is in the background.
+  AppNotificationChannel get channel => switch (type) {
+    NotificationType.sosAlert => AppNotificationChannel.sosAlerts,
+    NotificationType.safetyCheckInRing => AppNotificationChannel.checkInRing,
+    NotificationType.safetyCheckMissed when data['alert_level'] == 'loud' =>
+      AppNotificationChannel.missedCheckIn,
+    _ => AppNotificationChannel.general,
+  };
 
   /// Every `data` entry, stringified (FCM data values are always strings).
   final Map<String, String> data;

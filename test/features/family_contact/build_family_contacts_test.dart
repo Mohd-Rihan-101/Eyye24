@@ -142,4 +142,34 @@ void main() {
     expect(contacts.map((c) => c.name), ['amir', 'Bilal', 'zoya']);
     expect(contacts[1].uriFor(ContactAction.call), isNull);
   });
+
+  test('keeps the account ID and every shared circle, in circle order', () {
+    final contacts = _build([
+      _circle('10', 'Khan Family', [_member('1', userId: '11')]),
+      _circle('20', 'Villa', [
+        _member('7', userId: '11'),
+        _member('8', userId: '11'),
+      ]),
+      _circle('30', 'Office', [_member('9', userId: '11')]),
+    ]);
+    expect(contacts.single.userId, '11');
+    expect(contacts.single.circleIds, ['10', '20', '30']);
+  });
+
+  test('a row without an account ID takes it from the person it merges '
+      'into; alone it has none', () {
+    final contacts = _build([
+      _circle('10', 'First', [
+        _member('1', mobile: '+91 90000-00001'),
+        _member('2', name: 'Solo', mobile: '+919000000002'),
+      ]),
+      _circle('20', 'Second', [_member('3', userId: '11')]),
+    ]);
+    final merged = contacts.firstWhere((c) => c.name == 'Ravi');
+    expect(merged.userId, '11');
+    expect(merged.circleIds, ['10', '20']);
+    final solo = contacts.firstWhere((c) => c.name == 'Solo');
+    expect(solo.userId, isNull);
+    expect(solo.circleIds, ['10']);
+  });
 }

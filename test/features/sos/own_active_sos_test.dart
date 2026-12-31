@@ -32,6 +32,7 @@ import 'package:eyye24_app/features/sos/presentation/providers/sos_live_controll
 import 'package:eyye24_app/features/sos/presentation/screens/sos_alert_screen.dart';
 import 'package:eyye24_app/features/sos/presentation/widgets/own_sos_resume_checker.dart';
 
+import '../../support/container_owner.dart';
 import '../../support/demo_test_doubles.dart';
 import '../../support/subscription_test_doubles.dart';
 import '../auth/test_doubles.dart';
@@ -134,6 +135,9 @@ List<Override> _overrides({
   ownSosClockProvider.overrideWithValue(() => _clock),
   sosApiEnabledProvider.overrideWithValue(true),
   sosRemoteDataSourceProvider.overrideWithValue(remote ?? sos),
+  sosLocationRemoteDataSourceProvider.overrideWithValue(
+    FakeSosLocationRemoteDataSource(),
+  ),
   notificationHistoryRemoteDataSourceProvider.overrideWithValue(
     FakeNotificationHistoryRemoteDataSource(inbox),
   ),
@@ -195,7 +199,10 @@ void main() {
       final sub = container.listen(sosSendProvider, (_, _) {});
       addTearDown(sub.close);
 
-      await container.read(sosSendProvider.notifier).send(familyId: '10');
+      // CHANGED 2026-12-20 (one-tap SOS): send() became sendToCircles().
+      await container.read(sosSendProvider.notifier).sendToCircles([
+        const FamilyGroup(id: '10', name: 'The Smiths'),
+      ]);
       await pumpEventQueue();
 
       final own = _own(container);
@@ -219,7 +226,10 @@ void main() {
       final sub = container.listen(sosSendProvider, (_, _) {});
       addTearDown(sub.close);
 
-      await container.read(sosSendProvider.notifier).send(familyId: '10');
+      // CHANGED 2026-12-20 (one-tap SOS): send() became sendToCircles().
+      await container.read(sosSendProvider.notifier).sendToCircles([
+        const FamilyGroup(id: '10', name: 'The Smiths'),
+      ]);
       await pumpEventQueue();
 
       expect(_own(container), isEmpty);
@@ -487,7 +497,7 @@ void main() {
       );
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp.router(
             theme: AppTheme.light,
@@ -668,7 +678,7 @@ void main() {
       );
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp.router(
             theme: AppTheme.light,
@@ -694,7 +704,7 @@ void main() {
       addTearDown(container.dispose);
       _signIn(container);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
+        ContainerOwner(
           container: container,
           child: MaterialApp(
             theme: AppTheme.light,

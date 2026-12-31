@@ -115,6 +115,15 @@ class FakeLocalNotificationPresenter implements LocalNotificationPresenter {
   @override
   Future<String?> getLaunchPayload() async => launchPayload;
 
+  int cancelCheckInRingCount = 0;
+  Object? cancelCheckInRingError;
+
+  @override
+  Future<void> cancelCheckInRing() async {
+    cancelCheckInRingCount++;
+    if (cancelCheckInRingError != null) throw cancelCheckInRingError!;
+  }
+
   /// What [checkDelivery] reports.
   DeliveryCheck delivery = (appEnabled: true, sosChannel: SosChannelCheck.ok);
 

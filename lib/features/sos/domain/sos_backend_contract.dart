@@ -67,15 +67,15 @@ class SosSendFailure {
       "EYYE24 couldn't reach the server, so nobody was alerted. Check your "
           'mobile data or Wi-Fi, then send again.',
     SosFailureKind.notSent =>
-      'The server refused this alert, so nobody was alerted. Send again, or '
-          'edit the alert first.',
+      'The server refused this alert, so nobody was alerted by it. Try '
+          'sending again.',
     SosFailureKind.rateLimited =>
       'Too many alerts were sent in a short time, so the server refused '
           'this one. Nobody was alerted by it. '
           '${_waitText(retryAfterSeconds)}',
     SosFailureKind.forbidden =>
       "You can't send alerts to this Safe Circle right now. Check that you "
-          'are still an active member, or choose another circle.',
+          'are still an active member of it.',
     SosFailureKind.sessionExpired =>
       'Your session has expired. Sign in again, then send the alert.',
     SosFailureKind.mayHaveBeenSent =>
