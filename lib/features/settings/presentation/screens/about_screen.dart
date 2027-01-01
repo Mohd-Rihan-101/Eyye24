@@ -14,7 +14,7 @@ import '../../domain/legal_document.dart';
 
 /// Matches `version:` in pubspec.yaml. The project has no package-info
 /// plugin, so this is kept in step by hand when the version is bumped.
-const String appVersionLabel = '1.0.0 (1)';
+const String appVersionLabel = '1.0.0 (9)';
 
 /// About EYYE24, and the legal pages.
 class AboutScreen extends ConsumerWidget {
